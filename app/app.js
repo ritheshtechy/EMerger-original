@@ -52,10 +52,11 @@ const em=()=>$('em')&&$('em').value.trim().toLowerCase();
 const ACT={
  async google(){const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname,queryParams:{prompt:'select_account'}}});
   if(error)msg=error.message},
- async join(){const mob=mobile();if(!mob)return;const {data,error}=await sb.rpc('join_app',{ic:$('ic').value.trim(),nm:$('nm').value.trim(),upi:$('up').value.trim(),mob});
-  if(error)msg=error.message;else if(data!=='ok')msg=data;else{msg='';await enter()}},
+ async join(){const mob=mobile();if(!mob)return;const {error}=await sb.rpc('join_app',{ic:$('ic').value.trim(),nm:$('nm').value.trim(),upi:$('up').value.trim(),mob});
+  if(error)msg=error.message;else{msg='';await enter()}},
  async claim(){const mob=mobile();if(!mob)return;const {error}=await sb.rpc('claim_owner',{nm:$('nm').value.trim(),upi:$('up').value.trim(),mob});
   if(error)msg=error.message;else{msg='';await enter()}},
+ async setmob(){const mob=mobile();if(!mob)return;const {error}=await sb.rpc('set_my_mobile',{mob});if(error)msg=error.message;else{msg='';await enter()}},
  async logout(){await sb.auth.signOut()}};
 function mobile(){const m=($('mob').value||'').replace(/[\s-]/g,'').replace(/^(\+91|91|0)(?=\d{10}$)/,'');if(!/^[6-9]\d{9}$/.test(m)){msg='Enter a valid 10 digit Indian mobile number.';return null}return m}
 document.addEventListener('click',async e=>{
@@ -75,6 +76,7 @@ function prevR(){const a=P('ra'),f=fee(a),l=D.loans.find(x=>x.member_id===me.id&
 const tg=l=>'<span class="tag'+(['overdue','defaulted'].includes(l.status)?' r':['queued','pending_owner_approval'].includes(l.status)?' w':'')+'">'+NM[l.status]+'</span>';
 
 function loginView(){return'<div class="card"><h2>Welcome</h2><p class="mu">Sign up or log in with your Google account. No password.</p><div class="row"><button data-a="google">Continue with Google</button></div></div>'}
+function mobView(){return'<div class="card"><h2>Add your mobile number</h2><p class="mu">Your mobile number is your unique ID in the app. It cannot be shared with another account.</p><div class="row"><input id="mob" placeholder="Mobile number" type="tel" inputmode="numeric" autocomplete="tel"><button data-a="setmob">Save</button><button class="g" data-a="logout">Log out</button></div></div>'}
 function joinView(){const f=(i,p,x)=>'<input id="'+i+'" placeholder="'+p+'"'+(x||'')+'>';
  return'<div class="card"><h2>'+(isOwnerMail?'Owner setup':'Join Emerger Loan')+'</h2><p class="mu">'+(isOwnerMail?'This Google account is the owner account. ':'New members need an invite code from the owner. ')+'Your mobile number is your unique ID in the app and cannot be shared with another account.</p><div class="row">'+(isOwnerMail?'':f('ic','Invite code'))+f('nm','Full name')+f('mob','Mobile number',' type="tel" inputmode="numeric" autocomplete="tel"')+f('up','Your UPI ID')+'</div><div class="row"><button data-a="'+(isOwnerMail?'claim':'join')+'">'+(isOwnerMail?'Set up owner account':'Join as member')+'</button><button class="g" data-a="logout">Use another account</button></div></div>'}
 
@@ -116,6 +118,7 @@ function draw(){
  $('out').style.display=hasUser?'':'none';$('pinb').style.display=me?'':'none';$('who').textContent=me?me.full_name+' · '+me.role:'';
  let v;
  if(!me)v=hasUser?joinView():loginView();
+ else if(!me.mobile)v=mobView();
  else v=locked?lockView():!D?'<p class="mu">Loading…</p>':me.role==='owner'?ownerView():memberView();
  $('app').innerHTML=(msg?'<div class="msg">'+esc(msg)+'</div>':'')+(showPin&&me&&!locked?pinCard():'')+v}
 boot();
