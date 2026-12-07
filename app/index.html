@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Emerger Loan</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#0E6B6B"><meta name="color-scheme" content="light dark">
+<style>
+:root{--bg:#F6F8F9;--s:#fff;--ink:#18232B;--mu:#5A6872;--ln:#D9E0E4;--ac:#0E6B6B;--so:#E2F1F0;--wa:#9A5B00;--wb:#FBF0DC;--rd:#B3261E;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10181D;--s:#17222A;--ink:#E7EDF0;--mu:#9AA8B1;--ln:#2B3A44;--ac:#58C4C0;--so:#163A3A;--wa:#E8B45F;--wb:#3A2D14;--rd:#FF8A80}}
+:root[data-theme=dark]{--bg:#10181D;--s:#17222A;--ink:#E7EDF0;--mu:#9AA8B1;--ln:#2B3A44;--ac:#58C4C0;--so:#163A3A;--wa:#E8B45F;--wb:#3A2D14;--rd:#FF8A80}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}.w{max-width:900px;margin:0 auto;padding:12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--s);border:1px solid var(--ln);border-radius:10px;padding:8px 10px;position:sticky;top:0;z-index:5}
+.bar b{color:var(--ac)}.sp{flex:1}
+.card{background:var(--s);border:1px solid var(--ln);border-radius:10px;padding:12px;margin:10px 0}
+h2{font-size:1.05rem;margin:0 0 8px}h3{font-size:.95rem;margin:12px 0 6px}
+button,select,input{font:inherit;border-radius:6px;border:1px solid var(--ln);padding:6px 10px;background:var(--s);color:var(--ink)}
+button{background:var(--ac);color:#fff;border:0;cursor:pointer}button.g{background:var(--so);color:var(--ac)}button.r{background:var(--rd);color:#fff}
+input{width:130px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+table{width:100%;border-collapse:collapse;font-size:.88rem}th,td{text-align:left;padding:6px;border-bottom:1px solid var(--ln)}th{background:var(--so)}
+.sc{overflow-x:auto}.mu{color:var(--mu)}.big{font-size:1.4rem;font-weight:700}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--so);color:var(--ac);font-size:.8rem}.tag.w{background:var(--wb);color:var(--wa)}.tag.r{background:var(--rd);color:#fff}
+.msg{background:var(--wb);border-left:4px solid var(--wa);padding:8px 12px;border-radius:6px;margin:10px 0}
+.g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.tabs button{background:var(--so);color:var(--ac)}.tabs button.on{background:var(--ac);color:#fff}
+
+.bar{position:static}a.btn{display:inline-block;background:var(--ac);color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600}</style></head><body><div class="w">
+<div class="bar"><b>Emerger Loan</b><span class="sp"></span><span id="who" class="mu"></span><button class="g" id="pinb" data-a="pinui" style="display:none">PIN lock</button><button class="g" id="out" data-a="logout" style="display:none">Log out</button></div>
+<div id="app"><p class="mu">Loading…</p></div></div>
+<script src="vendor/supabase.js"></script><script src="vendor/jspdf.umd.min.js"></script><script src="vendor/qrcode.js"></script><script src="config.js"></script><script src="extras.js"></script><script src="app.js"></script></body></html>
