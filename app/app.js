@@ -4,7 +4,7 @@ const P=i=>R((parseFloat($(i)&&$(i).value)||0)*100);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const NM={pending_owner_approval:'Pending approval',queued:'Queued',awaiting_signature:'Awaiting signature',awaiting_payout:'Awaiting payout',active:'Active',overdue:'Overdue',defaulted:'Defaulted',closed:'Closed',rejected:'Rejected',cancelled:'Cancelled',expired:'Expired'};
 const LIVE=['pending_owner_approval','queued','awaiting_signature','awaiting_payout','active','overdue','defaulted'],OPEN=['active','overdue','defaulted'];
-let sb,me=null,D=null,hasUser=false,tab='inbox',msg='',lg={step:'email',email:''},tm,booted=false;
+let sb,isOwnerMail=false,me=null,D=null,hasUser=false,tab='inbox',msg='',lg={step:'email',email:''},tm,booted=false;
 const ist=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
 const dd=d=>Math.round((Date.parse(d)-Date.parse(ist()))/864e5);
 const U=id=>(D.pr.find(u=>u.id===id)||{full_name:'?',upi_id:''});
@@ -26,6 +26,7 @@ async function enter(){
  hasUser=true;
  const r=await sb.from('profiles').select('*').eq('id',user.id).maybeSingle();
  me=r.data;
+ if(!me)isOwnerMail=!!(await sb.rpc('is_owner_email')).data;
  if(me){if(hasPin())locked=true;await load();if(!booted){booted=true;sb.channel('live').on('postgres_changes',{event:'*',schema:'public'},()=>{clearTimeout(tm);tm=setTimeout(load,400)}).subscribe()}}
  draw();
 }
@@ -49,16 +50,15 @@ const ARGS={
 const OK={request_loan:'Request sent to the owner.',sign_loan:'Signed. The owner will send the payout.',create_invite:'Invite code created.',daily_job:'Daily job ran.',update_setting:'Setting saved.'};
 const em=()=>$('em')&&$('em').value.trim().toLowerCase();
 const ACT={
- async send(){const e=em();if(!e)return;const {error}=await sb.auth.signInWithOtp({email:e,options:{shouldCreateUser:true}});
-  if(error)msg=error.message;else{lg={step:'code',email:e};msg='Code sent. Check your email.'}},
- async verify(){const {error}=await sb.auth.verifyOtp({email:lg.email,token:$('cd').value.trim(),type:'email'});
+ async google(){const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname,queryParams:{prompt:'select_account'}}});
+  if(error)msg=error.message},
+ async join(){const mob=mobile();if(!mob)return;const {error}=await sb.rpc('join_app',{ic:$('ic').value.trim(),nm:$('nm').value.trim(),upi:$('up').value.trim(),mob});
   if(error)msg=error.message;else{msg='';await enter()}},
- async join(){const {data,error}=await sb.rpc('join_app',{ic:$('ic').value,nm:$('nm').value.trim(),upi:$('up').value.trim()});
-  if(error)msg=error.message;else if(data!=='ok')msg=data;else{msg='';await enter()}},
- async claim(){const {error}=await sb.rpc('claim_owner',{nm:$('nm').value.trim(),upi:$('up').value.trim()});
+ async claim(){const mob=mobile();if(!mob)return;const {error}=await sb.rpc('claim_owner',{nm:$('nm').value.trim(),upi:$('up').value.trim(),mob});
   if(error)msg=error.message;else{msg='';await enter()}},
- async logout(){await sb.auth.signOut()},
- back(){lg={step:'email',email:''}}};
+ async setmob(){const mob=mobile();if(!mob)return;const {error}=await sb.rpc('set_my_mobile',{mob});if(error)msg=error.message;else{msg='';await enter()}},
+ async logout(){await sb.auth.signOut()}};
+function mobile(){const m=($('mob').value||'').replace(/[\s-]/g,'').replace(/^(\+91|91|0)(?=\d{10}$)/,'');if(!/^[6-9]\d{9}$/.test(m)){msg='Enter a valid 10 digit Indian mobile number.';return null}return m}
 document.addEventListener('click',async e=>{
  const t=e.target.closest('[data-t]');if(t){tab=t.dataset.t;draw();return}
  const pf=e.target.closest('[data-pdf]');if(pf){e.preventDefault();makePdf(pf.dataset.pdf,pf.dataset.id);return}
@@ -75,10 +75,10 @@ function prev(){const a=P('amt'),f=fee(a);$('pv').textContent=a?'Fee '+fm(f)+' �
 function prevR(){const a=P('ra'),f=fee(a),l=D.loans.find(x=>x.member_id===me.id&&OPEN.includes(x.status));if(l)$('pr').textContent='Pay '+fm(a+f+lfDue(l))+' = '+fm(a)+' principal + '+fm(f)+' fee'+(lfDue(l)?' + '+fm(lfDue(l))+' late fees':'')}
 const tg=l=>'<span class="tag'+(['overdue','defaulted'].includes(l.status)?' r':['queued','pending_owner_approval'].includes(l.status)?' w':'')+'">'+NM[l.status]+'</span>';
 
-function loginView(){
- if(lg.step==='email')return'<div class="card"><h2>Log in</h2><p class="mu">Enter your email. We send a one-time code. No password.</p><div class="row"><input id="em" type="email" placeholder="you@example.com" style="width:240px"><button data-a="send">Send code</button></div></div>';
- return'<div class="card"><h2>Enter the code</h2><p class="mu">Sent to '+esc(lg.email)+'</p><div class="row"><input id="cd" inputmode="numeric" placeholder="code" autocomplete="one-time-code"><button data-a="verify">Verify</button><button class="g" data-a="back">Change email</button></div></div>'}
-function joinView(){return'<div class="card"><h2>Join Emerger Loan</h2><p class="mu">New members need an invite code from the owner.</p><div class="row"><input id="ic" placeholder="Invite code"><input id="nm" placeholder="Full name"><input id="up" placeholder="Your UPI ID"></div><div class="row"><button data-a="join">Join as member</button><button class="g" data-a="claim">I am the owner (first setup)</button></div></div>'}
+function loginView(){return'<div class="card"><h2>Welcome</h2><p class="mu">Sign up or log in with your Google account. No password.</p><div class="row"><button data-a="google">Continue with Google</button></div></div>'}
+function mobView(){return'<div class="card"><h2>Add your mobile number</h2><p class="mu">Your mobile number is your unique ID in the app. It cannot be shared with another account.</p><div class="row"><input id="mob" placeholder="Mobile number" type="tel" inputmode="numeric" autocomplete="tel"><button data-a="setmob">Save</button><button class="g" data-a="logout">Log out</button></div></div>'}
+function joinView(){const f=(i,p,x)=>'<input id="'+i+'" placeholder="'+p+'"'+(x||'')+'>';
+ return'<div class="card"><h2>'+(isOwnerMail?'Owner setup':'Join Emerger Loan')+'</h2><p class="mu">'+(isOwnerMail?'This Google account is the owner account. ':'New members need an invite code from the owner. ')+'Your mobile number is your unique ID in the app and cannot be shared with another account.</p><div class="row">'+(isOwnerMail?'':f('ic','Invite code'))+f('nm','Full name')+f('mob','Mobile number',' type="tel" inputmode="numeric" autocomplete="tel"')+f('up','Your UPI ID')+'</div><div class="row"><button data-a="'+(isOwnerMail?'claim':'join')+'">'+(isOwnerMail?'Set up owner account':'Join as member')+'</button><button class="g" data-a="logout">Use another account</button></div></div>'}
 
 function memberView(){
  const m=me,h=D.loans.filter(l=>l.member_id===m.id),l=h.find(x=>LIVE.includes(x.status));let o='';
@@ -118,6 +118,7 @@ function draw(){
  $('out').style.display=hasUser?'':'none';$('pinb').style.display=me?'':'none';$('who').textContent=me?me.full_name+' · '+me.role:'';
  let v;
  if(!me)v=hasUser?joinView():loginView();
+ else if(!me.mobile)v=mobView();
  else v=locked?lockView():!D?'<p class="mu">Loading…</p>':me.role==='owner'?ownerView():memberView();
  $('app').innerHTML=(msg?'<div class="msg">'+esc(msg)+'</div>':'')+(showPin&&me&&!locked?pinCard():'')+v}
 boot();
