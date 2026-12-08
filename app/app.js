@@ -15,7 +15,7 @@ const upi=(pa,pn,a,n)=>'upi://pay?pa='+encodeURIComponent(pa).replace('%40','@')
 
 async function boot(){
  if(!window.CFG||CFG.url.includes('YOUR-PROJECT')){$('app').innerHTML='<div class="msg">Open <code>app/config.js</code> and paste your Supabase URL and anon key (see README).</div>';return}
- sb=supabase.createClient(CFG.url,CFG.key);
+ sb=supabase.createClient(CFG.url,CFG.key,{auth:{flowType:'pkce'}});
  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'){me=null;D=null;hasUser=false;lg={step:'email',email:''};draw()}});
  const {data}=await sb.auth.getSession();
  if(data.session)await enter();else draw();

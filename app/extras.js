@@ -49,16 +49,17 @@ const settingsView=()=>'<div class="card"><h2>Settings</h2><p class="mu">Changes
 let locked=false,showPin=false,fails=0,idleT;
 const pk=()=>'emerger-pin:'+(me&&me.id),hasPin=()=>{try{return !!localStorage.getItem(pk())}catch(e){return false}};
 const b64=u=>btoa(String.fromCharCode(...u)),unb=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-async function hp(pin,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);return b64(new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:unb(salt),iterations:150000,hash:'SHA-256'},k,256)))}
-async function checkPin(pin){const v=JSON.parse(localStorage.getItem(pk())||'null');return !!v&&await hp(pin,v.s)===v.h}
+const PIN_IT=600000;
+async function hp(pin,salt,it){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);return b64(new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:unb(salt),iterations:it||150000,hash:'SHA-256'},k,256)))}
+async function checkPin(pin){const v=JSON.parse(localStorage.getItem(pk())||'null');return !!v&&await hp(pin,v.s,v.i)===v.h}
 const bump=()=>{clearTimeout(idleT);if(me&&hasPin()&&!locked)idleT=setTimeout(()=>{locked=true;draw()},300000)};
 ['click','keydown','mousemove','touchstart'].forEach(e=>document.addEventListener(e,bump,{passive:true}));
-const lockView=()=>'<div class="card"><h2>Locked</h2><p class="mu">Enter your PIN to continue.</p><div class="row"><input id="pin" type="password" inputmode="numeric" maxlength="6" placeholder="PIN" autofocus><button data-a="unlock">Unlock</button><button class="g" data-a="logout">Log out</button></div></div>';
-const pinCard=()=>'<div class="card"><h2>PIN lock</h2><p class="mu">'+(hasPin()?'A PIN is set. The app locks after 5 minutes idle and on every launch.':'Set a 4 to 6 digit PIN. The app will lock after 5 minutes idle and on every launch.')+' It protects this device only. 5 wrong tries log you out.</p><div class="row"><input id="pin" type="password" inputmode="numeric" maxlength="6" placeholder="'+(hasPin()?'New PIN':'PIN')+'"><button data-a="pinsave">'+(hasPin()?'Change PIN':'Set PIN')+'</button>'+(hasPin()?'<button class="r" data-a="pinoff">Remove PIN</button>':'')+'<button class="g" data-a="pinui">Close</button></div></div>';
+const lockView=()=>'<div class="card"><h2>Locked</h2><p class="mu">Enter your PIN to continue.</p><div class="row"><input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autofocus><button data-a="unlock">Unlock</button><button class="g" data-a="logout">Log out</button></div></div>';
+const pinCard=()=>'<div class="card"><h2>PIN lock</h2><p class="mu">'+(hasPin()?'A PIN is set. The app locks after 5 minutes idle and on every launch.':'Set a 6 to 8 digit PIN. The app will lock after 5 minutes idle and on every launch.')+' It is a convenience lock for this device only, not strong protection: anyone with access to this browser profile can bypass it. 5 wrong tries log you out.</p><div class="row"><input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="'+(hasPin()?'New PIN':'PIN')+'"><button data-a="pinsave">'+(hasPin()?'Change PIN':'Set PIN')+'</button>'+(hasPin()?'<button class="r" data-a="pinoff">Remove PIN</button>':'')+'<button class="g" data-a="pinui">Close</button></div></div>';
 window.ACT2={
  pinui(){showPin=!showPin},
- async pinsave(){const p=$('pin').value;if(!/^\d{4,6}$/.test(p)){msg='PIN must be 4 to 6 digits.';return}
-  const s=b64(crypto.getRandomValues(new Uint8Array(16)));localStorage.setItem(pk(),JSON.stringify({s,h:await hp(p,s)}));msg='PIN saved.';showPin=false;bump()},
+ async pinsave(){const p=$('pin').value;if(!/^\d{6,8}$/.test(p)){msg='PIN must be 6 to 8 digits.';return}
+  const s=b64(crypto.getRandomValues(new Uint8Array(16)));localStorage.setItem(pk(),JSON.stringify({s,i:PIN_IT,h:await hp(p,s,PIN_IT)}));msg='PIN saved.';showPin=false;bump()},
  async pinoff(){if(!confirmRemove){confirmRemove=true;msg='Press Remove PIN again to confirm.';return}confirmRemove=false;localStorage.removeItem(pk());showPin=false;msg='PIN removed.'},
  async unlock(){if(await checkPin($('pin').value)){locked=false;fails=0;msg='';bump()}else{fails++;msg='Wrong PIN ('+fails+'/5).';if(fails>=5){fails=0;locked=false;await sb.auth.signOut()}}}};
 let confirmRemove=false;
