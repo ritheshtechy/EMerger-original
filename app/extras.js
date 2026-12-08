@@ -1,7 +1,20 @@
 // PDFs, PIN lock, settings screen and UPI QR codes
 const Rs=p=>'Rs '+(p/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
-const qr=t=>{try{const q=qrcode(0,'M');q.addData(t);q.make();return'<div><img alt="UPI QR" src="'+q.createDataURL(4,2)+'" style="background:#fff;padding:4px;border-radius:6px"></div>'}catch(e){return''}};
-function payBox(){const o=D.owner||{};if(!o.upi_id)return'';const u=upi(o.upi_id,o.name||'Owner',0);return'<p>Pay to <b>'+esc(o.upi_id)+'</b> · <a href="'+u+'">open UPI app</a></p>'+qr(u)}
+const qr=t=>{try{const q=qrcode(0,'M');q.addData(t);q.make();return'<div><img alt="UPI QR" src="'+q.createDataURL(4,2)+'" style="background:#fff;padding:4px;border-radius:6px"><div class="row"><button type="button" class="g" data-share="'+esc(t)+'">Share QR</button></div></div>'}catch(e){return''}};
+const cpBtn=(v,l)=>v?'<button type="button" class="g" data-copy="'+esc(v)+'">'+(l||'Copy UPI ID')+'</button>':'';
+async function copyText(v){try{await navigator.clipboard.writeText(v);return true}catch(e){const x=document.createElement('textarea');x.value=v;x.style.cssText='position:fixed;opacity:0';document.body.appendChild(x);x.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}x.remove();return ok}}
+const flash=(b,t)=>{const o=b.textContent;b.textContent=t;setTimeout(()=>{b.textContent=o},1600)};
+const qrBlob=url=>new Promise(res=>{const q=qrcode(0,'M');q.addData(url);q.make();const n=q.getModuleCount(),k=10,m=4,sz=(n+2*m)*k,cv=document.createElement('canvas');cv.width=cv.height=sz;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,sz,sz);g.fillStyle='#000';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))g.fillRect((c+m)*k,(r+m)*k,k,k);cv.toBlob(res,'image/png')});
+// Copy and Share buttons carry no data-a, so they never redraw the page (typed UTRs are kept)
+document.addEventListener('click',async e=>{
+ const c=e.target.closest('[data-copy]');if(c){e.preventDefault();flash(c,await copyText(c.dataset.copy)?'Copied ✓':'Copy failed');return}
+ const s=e.target.closest('[data-share]');if(!s)return;e.preventDefault();
+ try{const u=new URL(s.dataset.share.replace('upi://pay','https://x.invalid/pay')),pa=u.searchParams.get('pa'),pn=u.searchParams.get('pn'),am=u.searchParams.get('am');
+  const text='Pay '+(am?'Rs '+am+' ':'')+'to '+pn+' · UPI ID: '+pa,blob=await qrBlob(s.dataset.share),f=new File([blob],'upi-qr.png',{type:'image/png'});
+  if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f],title:'Pay via UPI',text});
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='upi-qr.png';a.click();flash(s,'QR saved ✓')}}
+ catch(err){if(err&&err.name!=='AbortError')flash(s,'Share failed')}});
+function payBox(){const o=D.owner||{};if(!o.upi_id)return'';const u=upi(o.upi_id,o.name||'Owner',0);return'<p>Pay to <b>'+esc(o.upi_id)+'</b> · <a href="'+u+'">open UPI app</a> '+cpBtn(o.upi_id)+'</p>'+qr(u)}
 function rcpts(mid){const rs=D.reps.filter(r=>r.member_id===mid&&r.status==='confirmed');
  return'<div class="card"><h2>Receipts and statement</h2>'+rs.map(r=>'<div>Repayment #'+r.id+' · '+fm(r.total_paid)+' · <a href="#" data-pdf="receipt" data-id="'+r.id+'">Receipt PDF</a></div>').join('')+'<div class="row"><button class="g" data-pdf="statement" data-id="'+mid+'">Download statement</button></div></div>'}
 
@@ -68,8 +81,8 @@ let confirmRemove=false;
 let payStep=null;
 const appLinks=u=>'<p class="mu">Or open directly: <a href="'+u.replace('upi://pay','tez://upi/pay')+'">Google Pay</a> · <a href="'+u.replace('upi://pay','phonepe://pay')+'">PhonePe</a> · <a href="'+u.replace('upi://pay','paytmmp://pay')+'">Paytm</a></p>';
 function repayBox(l,oP){const o=D.owner||{};
- if(!payStep||payStep.loan!==l.id)return'<h3>Repay</h3><div class="row"><input id="ra" type="number" value="'+oP/100+'"><button data-a="payupi" data-id="'+l.id+'">Continue to UPI</button></div><div id="pr" class="mu"></div>'+(o.upi_id?'<p class="mu">You will pay '+esc(o.name||'the owner')+' ('+esc(o.upi_id)+')</p>':'');
- return'<h3>Pay '+fm(payStep.total)+' to '+esc(o.name||'the owner')+'</h3><div class="row"><a class="btn" href="'+payStep.url+'">Open my UPI app</a></div>'+appLinks(payStep.url)+qr(payStep.url)+'<p class="mu">On a computer, scan the QR with your phone. After paying, copy the UTR / reference from your UPI app and enter it here.</p><div class="row"><input id="utr" placeholder="UTR / reference"><button data-a="submit_repayment" data-id="'+l.id+'">I have paid, submit</button><button class="g" data-a="payback">Back</button></div>'}
+ if(!payStep||payStep.loan!==l.id)return'<h3>Repay</h3><div class="row"><input id="ra" type="number" value="'+oP/100+'"><button data-a="payupi" data-id="'+l.id+'">Continue to UPI</button></div><div id="pr" class="mu"></div>'+(o.upi_id?'<p class="mu">You will pay '+esc(o.name||'the owner')+' ('+esc(o.upi_id)+') '+cpBtn(o.upi_id)+'</p>':'');
+ return'<h3>Pay '+fm(payStep.total)+' to '+esc(o.name||'the owner')+'</h3><div class="row"><a class="btn" href="'+payStep.url+'">Open my UPI app</a>'+cpBtn(o.upi_id)+cpBtn((payStep.total/100).toFixed(2),'Copy amount')+'</div>'+appLinks(payStep.url)+qr(payStep.url)+'<p class="mu">If your bank blocks the payment, use Copy UPI ID and Copy amount, or Share QR to your payment app, and pay from there. On a computer, scan the QR with your phone. After paying, copy the UTR / reference from your UPI app and enter it here.</p><div class="row"><input id="utr" placeholder="UTR / reference"><button data-a="submit_repayment" data-id="'+l.id+'">I have paid, submit</button><button class="g" data-a="payback">Back</button></div>'}
 Object.assign(window.ACT2,{
  async exportcsv(){let out='';const safe=v=>{v=String(v??'');return '"'+((/^[=+\-@\t\r]/.test(v)?"'":'')+v).replace(/"/g,'""')+'"'};
   for(const t of ['loans','repayments','late_fees','ledger_entries','limit_history','audit_log','profiles']){
