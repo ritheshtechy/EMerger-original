@@ -48,3 +48,21 @@ begin
 
 revoke execute on function is_owner_email(),_chk_mobile(text),claim_owner(text,text,text),join_app(text,text,text,text),set_my_mobile(text) from public, anon;
 grant execute on function is_owner_email(),claim_owner(text,text,text),join_app(text,text,text,text),set_my_mobile(text) to authenticated;
+
+-- 5. Table read access for logged-in users (row-level security still limits which rows).
+--    Newer Supabase projects do not grant this automatically; without it the app shows a blank setup screen.
+grant usage on schema public to anon, authenticated;
+grant select on profiles, settings, invites, loans, repayments, late_fees, ledger_entries, limit_history, notifications, audit_log to authenticated;
+
+-- 6. owner_info(): the app uses it to show members the owner's name and UPI ID when repaying.
+create or replace function owner_info() returns json language sql stable security definer set search_path=public as $$
+ select json_build_object('name',full_name,'upi_id',upi_id) from profiles where role='owner' limit 1 $$;
+revoke execute on function owner_info() from public, anon;
+grant execute on function owner_info() to authenticated;
+
+-- 7. Invite codes from a cryptographic random source (48 bits) instead of md5(random()).
+create or replace function create_invite() returns text language plpgsql security definer set search_path=public,extensions as $$
+declare c text:=upper(encode(gen_random_bytes(6),'hex'));
+begin perform _need_owner(); insert into invites(code,created_by) values(c,auth.uid()); return c; end $$;
+revoke execute on function create_invite() from public, anon;
+grant execute on function create_invite() to authenticated;
