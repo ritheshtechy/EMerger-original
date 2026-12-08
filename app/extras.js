@@ -20,9 +20,9 @@ function makePdf(kind,id){
   const l=D.loans.find(x=>x.id==id),m=U(l.member_id);name='Loan-Agreement-'+l.id;
   H('Loan Agreement - Loan #'+l.id);T(stamp+' Template only, not legal advice.');
   B('Parties');KV('Lender',(o.name||'Lender')+' (UPI '+(o.upi_id||'')+')');KV('Borrower',m.full_name+' ('+(m.email||'')+', UPI '+m.upi_id+')');
-  B('Loan terms');KV('Principal',Rs(l.principal));KV('Transaction fee ('+S.fee_rate_bps/100+'%)',Rs(l.disbursal_fee)+' (deducted at payout)');KV('Amount to be received',Rs(l.principal-l.disbursal_fee));
+  B('Loan terms');KV('Principal',Rs(l.principal));KV('Processing fee ('+S.fee_rate_bps/100+'%)',Rs(l.disbursal_fee)+' (deducted from the amount paid out)');KV('Amount received by borrower',Rs(l.principal-l.disbursal_fee));KV('Amount to be repaid',Rs(l.principal));
   KV('Term',S.term_days+' days from payout'+(l.due_date?'; due '+l.due_date:''));KV('Interest','None');
-  B('Repayment');T('The borrower may repay in parts or in full on or before the due date. Each repayment carries a transaction fee of '+S.fee_rate_bps/100+'% of the principal repaid. Payment is made by UPI to the lender and counts only after the lender confirms it against the UTR.');
+  B('Repayment');T('The borrower may repay in parts or in full on or before the due date. There is no fee on repayment. The only fee is the processing fee above, deducted when the loan is paid out. Payment is made by UPI to the lender and counts only after the lender confirms it against the UTR.');
   B('Late payment');T('If principal remains after the due date plus a grace period of '+S.grace_days+' days, a late fee of '+S.late_fee_rate_bps_per_day/100+'% of the outstanding principal is charged per day for up to '+S.late_fee_max_days+' days. Accrued late fees are payable together with each repayment. After that period the loan is marked defaulted and the borrower account is suspended.');
   B('Credit limit');T('The borrower limit is currently '+Rs(m.current_limit||0)+'. It may be increased after an on-time full repayment, up to the pool ceiling, and may be changed or withdrawn by the lender.');
   B('Electronic acceptance');T(l.signed_at?'Accepted electronically by '+m.full_name+' on '+new Date(l.signed_at).toLocaleString()+' (account '+(m.email||'')+').':'DRAFT. Not yet signed by the borrower.');
@@ -30,19 +30,19 @@ function makePdf(kind,id){
   const r=D.reps.find(x=>x.id==id),l=D.loans.find(x=>x.id===r.loan_id),m=U(r.member_id);name='Receipt-'+r.id;
   const left=l.principal-D.reps.filter(x=>x.loan_id===l.id&&x.status==='confirmed'&&x.id<=r.id).reduce((s,x)=>s+x.principal_paid,0);
   H('Repayment Receipt #'+r.id);T(stamp);B('Details');KV('Borrower',m.full_name);KV('Loan','#'+l.id+' (principal '+Rs(l.principal)+')');
-  KV('Confirmed on',r.confirmed_at?new Date(r.confirmed_at).toLocaleString():'');KV('UTR',r.utr||'');KV('Principal paid',Rs(r.principal_paid));KV('Transaction fee',Rs(r.fee));KV('Late fees paid',Rs(r.late_fee_paid));KV('Total received',Rs(r.total_paid));KV('Principal outstanding after this',Rs(left));
+  KV('Confirmed on',r.confirmed_at?new Date(r.confirmed_at).toLocaleString():'');KV('UTR',r.utr||'');KV('Principal paid',Rs(r.principal_paid));KV('Late fees paid',Rs(r.late_fee_paid));KV('Total received',Rs(r.total_paid));KV('Principal outstanding after this',Rs(left));
   T('Received with thanks by '+(o.name||'the lender')+'.');
  }else{
   const m=U(id);name='Statement-'+m.full_name.replace(/\W+/g,'_');const ls=D.loans.filter(x=>x.member_id===id),rs=D.reps.filter(x=>x.member_id===id&&x.status==='confirmed');
   H('Account Statement - '+m.full_name);T(stamp);KV('Current limit',Rs(m.current_limit||0));KV('Account status',m.status);
   B('Loans');ROW(['#','Principal','Status','Due','Closed on time'],1);ls.forEach(l=>ROW([l.id,Rs(l.principal),NM[l.status],l.due_date||'',l.status==='closed'?(l.closed_on_time?'Yes':'No'):'']));
-  B('Confirmed repayments');ROW(['#','Principal','Fee','Late fees','Total'],1);rs.forEach(r=>ROW([r.id,Rs(r.principal_paid),Rs(r.fee),Rs(r.late_fee_paid),Rs(r.total_paid)]));
-  B('Totals');KV('Fees paid',Rs(rs.reduce((s,r)=>s+r.fee,0)));KV('Late fees paid',Rs(rs.reduce((s,r)=>s+r.late_fee_paid,0)));KV('Outstanding principal',Rs(ls.filter(l=>OPEN.includes(l.status)).reduce((s,l)=>s+outP(l),0)));
+  B('Confirmed repayments');ROW(['#','Principal','Late fees','Total'],1);rs.forEach(r=>ROW([r.id,Rs(r.principal_paid),Rs(r.late_fee_paid),Rs(r.total_paid)]));
+  B('Totals');KV('Processing fees paid',Rs(ls.filter(l=>l.disbursed_at).reduce((s,l)=>s+l.disbursal_fee,0)));KV('Late fees paid',Rs(rs.reduce((s,r)=>s+r.late_fee_paid,0)));KV('Outstanding principal',Rs(ls.filter(l=>OPEN.includes(l.status)).reduce((s,l)=>s+outP(l),0)));
  }
  d.save(name+'.pdf');
  }catch(e){msg='Could not create PDF: '+e.message;draw()}}
 
-const SETS=[['fee_rate_bps','Transaction fee (%)',100],['late_fee_rate_bps_per_day','Late fee (% per day)',100],['auto_approve_pct','Auto-approve up to (% of limit)',1],['term_days','Loan term (days)',1],['grace_days','Grace period (days)',1],['late_fee_max_days','Late-fee days before default',1],['queue_expiry_days','Queue expiry (days)',1],['start_limit','Starting limit (₹)',100],['limit_step','Limit increase step (₹)',100],['min_loan','Minimum loan (₹)',100]];
+const SETS=[['fee_rate_bps','Processing fee (% of principal, deducted at payout)',100],['late_fee_rate_bps_per_day','Late fee (% per day)',100],['auto_approve_pct','Auto-approve up to (% of limit)',1],['term_days','Loan term (days)',1],['grace_days','Grace period (days)',1],['late_fee_max_days','Late-fee days before default',1],['queue_expiry_days','Queue expiry (days)',1],['start_limit','Starting limit (₹)',100],['limit_step','Limit increase step (₹)',100],['min_loan','Minimum loan (₹)',100]];
 const settingsView=()=>'<div class="card"><h2>Settings</h2><p class="mu">Changes apply to new loans and future fees. Fees already on a loan stay as agreed.</p>'+SETS.map(([k,l,dv])=>'<div class="row"><span style="min-width:240px">'+l+'</span><input id="s_'+k+'" type="number" step="any" value="'+D.set[k]/dv+'"><button class="g" data-a="update_setting" data-k="'+k+'" data-div="'+dv+'">Save</button></div>').join('')+'</div>';
 
 // PIN lock (local to this device; the real security is still the email login + database rules)
@@ -79,7 +79,7 @@ Object.assign(window.ACT2,{
  payupi(d){const l=D.loans.find(x=>x.id===+d.id),a=P('ra'),o=D.owner||{};
   if(!o.upi_id){msg='Owner UPI ID not found.';return}
   if(a<=0||a>outP(l)){msg='Enter a principal between ₹0.01 and '+fm(outP(l));return}
-  const total=a+fee(a)+lfDue(l),url=upi(o.upi_id,o.name||'Owner',total,'Emerger repay loan #'+l.id);
+  const total=a+lfDue(l),url=upi(o.upi_id,o.name||'Owner',total,'Emerger repay loan #'+l.id);
   payStep={loan:l.id,amt:a,total,url};msg='Finish the payment in your UPI app, then come back and enter the UTR.';location.href=url},
  payback(){payStep=null;msg=''}});
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
