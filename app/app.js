@@ -65,7 +65,6 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-a]');if(!b)return;const d=b.dataset;b.disabled=true;msg='';
  const f=ACT[d.a]||ACT2[d.a];if(f)await f(d);
  else{
-  if(d.a==='sign_loan'&&!$('ok').checked){msg='Tick the agreement box.';draw();return}
   const {error}=await sb.rpc(d.a,ARGS[d.a](d));msg=error?error.message:(OK[d.a]||'');if(!error&&d.a==='submit_repayment'){payStep=null;msg='Repayment submitted. The owner will confirm it.'}
   if(!error&&d.a==='create_invite')tab='members';
   await load();return}
@@ -86,7 +85,7 @@ function memberView(){
  if(!l&&m.status==='pending')o+='<div class="card"><h2>Waiting for approval</h2><p class="mu">The owner has to approve your account before you can borrow. You will get a notification.</p></div>';
  else if(!l)o+='<div class="card"><h2>Request a loan</h2><div class="row"><input id="amt" type="number" placeholder="₹ amount"><button data-a="request_loan">Continue</button></div><div id="pv" class="mu"></div><p class="mu">Min '+fm(D.set.min_loan)+'. Up to '+D.set.auto_approve_pct+'% of your limit is auto-approved.</p></div>';
  else{const oP=outP(l);o+='<div class="card"><h2>Loan #'+l.id+' '+tg(l)+'</h2><p>Principal '+fm(l.principal)+' · processing fee '+fm(l.disbursal_fee)+' · you receive '+fm(l.principal-l.disbursal_fee)+(l.due_date?'<br>Outstanding '+fm(oP)+' · late fees due '+fm(lfDue(l))+' · due '+l.due_date+' ('+(dd(l.due_date)>=0?dd(l.due_date)+' days left':-dd(l.due_date)+' days late')+')':'')+'</p>';
-  if(l.status==='awaiting_signature')o+='<label><input type="checkbox" id="ok" style="width:auto"> I accept the loan terms (e-sign)</label><div class="row"><button data-a="sign_loan" data-id="'+l.id+'">Sign agreement</button></div>';
+  if(l.status==='awaiting_signature')o+=signBox(l);
   if(['pending_owner_approval','queued'].includes(l.status))o+='<p class="mu">'+(l.status==='queued'?'Expires '+new Date(l.queue_expires_at).toLocaleDateString()+'. ':'')+'</p><button class="g" data-a="cancel_loan" data-id="'+l.id+'">Cancel request</button>';
   if(OPEN.includes(l.status))o+=''+repayBox(l,oP);
   o+='</div>'}
@@ -98,7 +97,7 @@ function ownerView(){
  const T=['inbox','members','pool','reports','settings','audit'],ls=s=>D.loans.filter(l=>l.status===s),fs=D.fs||{};let o='<div class="row tabs">'+T.map(t=>'<button data-t="'+t+'" class="'+(t===tab?'on':'')+'">'+t[0].toUpperCase()+t.slice(1)+'</button>').join('')+'</div>';
  if(tab==='inbox'){
   o+='<div class="card"><h2>Approvals</h2>'+(ls('pending_owner_approval').map(l=>'<div class="row">'+esc(U(l.member_id).full_name)+' · '+fm(l.principal)+' (limit '+fm(U(l.member_id).current_limit)+')<button data-a="approve_loan" data-id="'+l.id+'">Approve</button><button class="r" data-a="reject_loan" data-id="'+l.id+'">Reject</button></div>').join('')||'<span class="mu">Nothing pending</span>')+'</div>';
-  o+='<div class="card"><h2>Awaiting payout</h2><p class="mu">Check the payee name your UPI app shows matches the member before you pay.</p>'+(ls('awaiting_payout').map(l=>{const m=U(l.member_id),a=l.principal-l.disbursal_fee;return'<div class="row">'+esc(m.full_name)+' · send <b>'+fm(a)+'</b> to '+esc(m.upi_id)+' <a href="'+upi(m.upi_id,m.full_name,a,'Emerger loan #'+l.id)+'" class="btn">Pay '+fm(a)+' in UPI app</a> '+qr(upi(m.upi_id,m.full_name,a,'Emerger loan #'+l.id))+'<input id="u'+l.id+'" placeholder="UTR"><button data-a="mark_paid" data-id="'+l.id+'">Mark as paid</button></div>'}).join('')||'<span class="mu">Nothing to pay out</span>')+'</div>';
+  o+='<div class="card"><h2>Awaiting payout</h2><p class="mu">Check the payee name your UPI app shows matches the member before you pay. If the payment link is blocked by your bank, copy the UPI ID and amount, or share the QR, and pay from your payment app.</p>'+(ls('awaiting_payout').map(l=>{const m=U(l.member_id),a=l.principal-l.disbursal_fee;return'<div class="row">'+esc(m.full_name)+' · send <b>'+fm(a)+'</b> to '+esc(m.upi_id)+' <a href="'+upi(m.upi_id,m.full_name,a,'Emerger loan #'+l.id)+'" class="btn">Pay '+fm(a)+' in UPI app</a> '+cpBtn(m.upi_id)+cpBtn((a/100).toFixed(2),'Copy amount')+' <a href="#" data-pdf="agreement" data-id="'+l.id+'">Signed agreement (PDF)</a> '+qr(upi(m.upi_id,m.full_name,a,'Emerger loan #'+l.id))+'<input id="u'+l.id+'" placeholder="UTR"><button data-a="mark_paid" data-id="'+l.id+'">Mark as paid</button></div>'}).join('')||'<span class="mu">Nothing to pay out</span>')+'</div>';
   o+='<div class="card"><h2>Repayments to confirm</h2><p class="mu">Before confirming, check the amount, sender and UTR in your bank or UPI app.</p>'+(D.reps.filter(r=>r.status==='pending').map(r=>'<div class="row">'+esc(U(r.member_id).full_name)+' · '+fm(r.total_paid)+' ('+fm(r.principal_paid)+' principal'+(r.fee?' + fee '+fm(r.fee):'')+(r.late_fee_paid?' + late '+fm(r.late_fee_paid):'')+') UTR '+esc(r.utr)+'<button data-a="confirm_repayment" data-id="'+r.id+'">Confirm</button><button class="r" data-a="reject_repayment" data-id="'+r.id+'">Reject</button></div>').join('')||'<span class="mu">None</span>')+'</div>';
   const q=ls('queued').sort((a,b)=>a.queue_position-b.queue_position);
   o+='<div class="card"><h2>Queue</h2>'+(q.map(l=>'<div class="row">'+esc(U(l.member_id).full_name)+' · '+fm(l.principal)+' · expires in '+Math.max(0,Math.ceil((Date.parse(l.queue_expires_at)-Date.now())/864e5))+'d<button class="g" data-a="queue_move" data-dir="-1" data-id="'+l.id+'">↑</button><button class="g" data-a="queue_move" data-dir="1" data-id="'+l.id+'">↓</button></div>').join('')||'<span class="mu">Empty</span>')+'<p class="mu">Free pool: '+fm(fs.free||0)+'</p></div>'}
@@ -114,11 +113,11 @@ function ownerView(){
  return o}
 
 function draw(){
- if(!sb)return;
+ if(!sb)return;const sp=$('agr')?$('agr').scrollTop:0;
  $('out').style.display=hasUser?'':'none';$('pinb').style.display=me?'':'none';$('who').textContent=me?me.full_name+' · '+me.role:'';
  let v;
  if(!me)v=hasUser?joinView():loginView();
  else if(!me.mobile)v=mobView();
  else v=locked?lockView():!D?'<p class="mu">Loading…</p>':me.role==='owner'?ownerView():memberView();
- $('app').innerHTML=(msg?'<div class="msg">'+esc(msg)+'</div>':'')+(showPin&&me&&!locked?pinCard():'')+v}
+ $('app').innerHTML=(msg?'<div class="msg">'+esc(msg)+'</div>':'')+(showPin&&me&&!locked?pinCard():'')+v;if($('agr')){$('agr').scrollTop=sp;agrCheck()}}
 boot();
