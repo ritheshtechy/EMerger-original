@@ -1,27 +1,100 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Emerger Loan</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#0E6B6B"><meta name="color-scheme" content="light dark">
+<title>Emerger Loan</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#0F172A"><meta name="color-scheme" content="light dark">
 <style>
-:root{--bg:#F6F8F9;--s:#fff;--ink:#18232B;--mu:#5A6872;--ln:#D9E0E4;--ac:#0E6B6B;--so:#E2F1F0;--wa:#9A5B00;--wb:#FBF0DC;--rd:#B3261E;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10181D;--s:#17222A;--ink:#E7EDF0;--mu:#9AA8B1;--ln:#2B3A44;--ac:#58C4C0;--so:#163A3A;--wa:#E8B45F;--wb:#3A2D14;--rd:#FF8A80}}
-:root[data-theme=dark]{--bg:#10181D;--s:#17222A;--ink:#E7EDF0;--mu:#9AA8B1;--ln:#2B3A44;--ac:#58C4C0;--so:#163A3A;--wa:#E8B45F;--wb:#3A2D14;--rd:#FF8A80}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-*{box-sizing:border-box}.w{max-width:900px;margin:0 auto;padding:12px}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--s);border:1px solid var(--ln);border-radius:10px;padding:8px 10px;position:sticky;top:0;z-index:5}
-.bar b{color:var(--ac)}.sp{flex:1}
-.card{background:var(--s);border:1px solid var(--ln);border-radius:10px;padding:12px;margin:10px 0}
-h2{font-size:1.05rem;margin:0 0 8px}h3{font-size:.95rem;margin:12px 0 6px}
-button,select,input{font:inherit;border-radius:6px;border:1px solid var(--ln);padding:6px 10px;background:var(--s);color:var(--ink)}
-button{background:var(--ac);color:#fff;border:0;cursor:pointer}button.g{background:var(--so);color:var(--ac)}button.r{background:var(--rd);color:#fff}
-input{width:130px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
-table{width:100%;border-collapse:collapse;font-size:.88rem}th,td{text-align:left;padding:6px;border-bottom:1px solid var(--ln)}th{background:var(--so)}
-.sc{overflow-x:auto}.mu{color:var(--mu)}.big{font-size:1.4rem;font-weight:700}
-.tag{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--so);color:var(--ac);font-size:.8rem}.tag.w{background:var(--wb);color:var(--wa)}.tag.r{background:var(--rd);color:#fff}
-.msg{background:var(--wb);border-left:4px solid var(--wa);padding:8px 12px;border-radius:6px;margin:10px 0}
-.g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
-.tabs button{background:var(--so);color:var(--ac)}.tabs button.on{background:var(--ac);color:#fff}
-
-.bar{position:static}a.btn{display:inline-block;background:var(--ac);color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600}</style></head><body><div class="w">
-<div class="bar"><b>Emerger Loan</b><span class="sp"></span><span id="who" class="mu"></span><button class="g" id="pinb" data-a="pinui" style="display:none">PIN lock</button><button class="g" id="out" data-a="logout" style="display:none">Log out</button></div>
-<div id="app"><p class="mu">Loading…</p></div></div>
+/* ---- design tokens (UI_PRD 2.1) ---- */
+:root{--bg-canvas:#F8FAFC;--bg-card:#FFFFFF;--text-primary:#0F172A;--text-muted:#475569;--brand-primary:#0F172A;--accent-emerald:#10B981;--alert-amber:#F59E0B;--danger-crimson:#EF4444;--border-subtle:#E2E8F0;
+--on-brand:#FFFFFF;--btn-bg:#0F172A;--btn-fg:#FFFFFF;--soft:#F1F5F9;--em-bg:#D1FAE5;--em-fg:#065F46;--am-bg:#FEF3C7;--am-fg:#92400E;--cr-bg:#FEE2E2;--cr-fg:#991B1B;--on-emerald:#022C22;--shadow:0 1px 2px rgba(15,23,42,.06),0 1px 3px rgba(15,23,42,.05)}
+@media(prefers-color-scheme:dark){:root{--bg-canvas:#0B1220;--bg-card:#111B2E;--text-primary:#E2E8F0;--text-muted:#94A3B8;--brand-primary:#020617;--border-subtle:#25324A;--btn-bg:#E2E8F0;--btn-fg:#0F172A;--soft:#1B2740;--em-bg:#064E3B;--em-fg:#A7F3D0;--am-bg:#3B2A0B;--am-fg:#FCD34D;--cr-bg:#4C1515;--cr-fg:#FECACA;--shadow:none}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg-canvas);color:var(--text-primary);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+body.nonav{padding-bottom:24px}
+.w{max-width:480px;margin:0 auto;padding:12px}
+/* ---- header (3.1) ---- */
+#app-header{position:sticky;top:0;z-index:20;background:var(--brand-primary);color:var(--on-brand);padding-top:env(safe-area-inset-top,0px)}
+#app-header .in{max-width:480px;margin:0 auto;display:flex;align-items:center;gap:8px;padding:6px 12px;min-height:56px}
+#app-header .t{font-weight:700;font-size:1.05rem;letter-spacing:.2px}
+.role{display:inline-block;margin-left:8px;padding:2px 9px;border-radius:99px;background:rgba(255,255,255,.16);font-size:.7rem;font-weight:700;letter-spacing:.6px;vertical-align:middle}
+.sp{flex:1}
+.ib{position:relative;width:44px;height:44px;padding:0;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;font-size:1.15rem;line-height:1}
+.ib .cnt{position:absolute;top:2px;right:2px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--danger-crimson);color:#fff;font-size:.68rem;font-weight:700;line-height:18px;text-align:center}
+/* ---- banner zone (3.2) ---- */
+#banner-zone:empty{display:none}
+.bn{margin:10px 0;padding:10px 14px;border-radius:12px;font-size:.92rem;font-weight:500}
+.bn.e{background:var(--am-bg);color:var(--am-fg);border:1px solid var(--alert-amber)}
+.bn.s{background:var(--em-bg);color:var(--em-fg);border:1px solid var(--accent-emerald)}
+.bn.l{display:inline-block;background:var(--soft);color:var(--text-muted);border-radius:99px;padding:5px 14px;font-weight:600}
+.bn.i{background:var(--soft);color:var(--text-primary);border:1px solid var(--border-subtle)}
+/* ---- notification drawer ---- */
+#drawer .dr{background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:14px;box-shadow:var(--shadow);margin:10px 0;overflow:hidden;animation:sd .18s ease-out}
+@keyframes sd{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
+.dr h2{margin:0;padding:12px 14px 6px}.dr .it{padding:10px 14px;border-top:1px solid var(--border-subtle)}.dr .it.nw{background:var(--soft)}
+.dr .it b{display:block}.dr .it .mu{font-size:.8rem}
+/* ---- surfaces ---- */
+.card{overflow-wrap:anywhere;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:14px;padding:14px;margin:12px 0;box-shadow:var(--shadow)}
+h1{font-size:1.35rem;margin:0 0 6px}h2{font-size:1.02rem;margin:0 0 10px}h3{font-size:.92rem;margin:14px 0 6px}
+.mu{color:var(--text-muted)}.sm{font-size:.84rem}.big{font-size:1.45rem;font-weight:700}.b{font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.row.sb{justify-content:space-between}
+.sep{border-top:1px solid var(--border-subtle);margin:12px 0}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kpi{background:var(--soft);border-radius:12px;padding:10px 10px}.kpi .big{font-size:1.1rem}.kpi .mu{font-size:.74rem;line-height:1.25;display:block}
+/* ---- controls (44px touch targets, 2.2) ---- */
+button,.btn,select,input{font:inherit;min-height:44px;border-radius:12px;border:1px solid var(--border-subtle);padding:8px 14px;background:var(--bg-card);color:var(--text-primary)}
+button,.btn{background:var(--btn-bg);color:var(--btn-fg);border:0;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.g,.btn.g{background:var(--soft);color:var(--text-primary)}
+button.o,.btn.o{background:transparent;color:var(--text-primary);border:1.5px solid var(--text-primary)}
+button.ok,.btn.ok{background:var(--accent-emerald);color:var(--on-emerald)}
+button.r,.btn.r{background:var(--danger-crimson);color:#fff}
+button.blk,.btn.blk{width:100%}
+button.cp{min-height:44px;font-size:.84rem;padding:6px 12px}
+input{width:100%;max-width:100%}.row input{width:auto;flex:1 1 130px;min-width:0}
+input:focus,button:focus-visible,.btn:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--accent-emerald);outline-offset:2px}
+label.f{display:block;font-size:.82rem;color:var(--text-muted);margin:10px 0 4px}
+a{color:inherit}a.l{color:var(--text-primary);font-weight:600;text-underline-offset:3px}
+/* ---- badges ---- */
+.tag{display:inline-block;padding:2px 10px;border-radius:99px;background:var(--soft);color:var(--text-primary);font-size:.76rem;font-weight:700;vertical-align:middle}
+.tag.ok{background:var(--em-bg);color:var(--em-fg)}.tag.w{background:var(--am-bg);color:var(--am-fg)}.tag.r{background:var(--danger-crimson);color:#fff}
+/* ---- credit hero + progress ---- */
+.hero{background:var(--brand-primary);color:var(--on-brand);border:0}.hero .mu{color:rgba(255,255,255,.72)}
+.bar{height:8px;border-radius:99px;background:rgba(255,255,255,.2);overflow:hidden;margin:10px 0 6px}.bar i{display:block;height:100%;background:var(--accent-emerald);border-radius:99px}
+.cta{display:flex;flex-direction:column;gap:10px}.cta button{min-height:52px;font-size:1rem}
+.bd{background:var(--soft);border-radius:12px;padding:10px 12px;margin:10px 0}.bd .row{margin:3px 0;justify-content:space-between;flex-wrap:nowrap;align-items:flex-start}.bd .row>*{min-width:0;overflow-wrap:anywhere}.bd .row b{text-align:right}.bd .tot{border-top:1px solid var(--border-subtle);padding-top:6px;margin-top:4px;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.chips button{min-height:40px;font-size:.84rem;padding:6px 12px;background:var(--soft);color:var(--text-primary);border-radius:99px}
+.li{padding:12px 0;border-top:1px solid var(--border-subtle)}.li:first-child{border-top:0}
+.lock{background:var(--am-bg);color:var(--am-fg);border-radius:12px;padding:10px 12px;font-weight:600}
+details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+.sc{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.86rem}th,td{text-align:left;padding:6px;border-bottom:1px solid var(--border-subtle)}th{background:var(--soft)}
+.pills{display:flex;gap:8px;margin:6px 0 10px}.pills button{min-height:40px;border-radius:99px;background:var(--soft);color:var(--text-primary);padding:6px 16px}.pills button.on{background:var(--btn-bg);color:var(--btn-fg)}
+.led{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--border-subtle);font-size:.88rem}.led .a{font-weight:700;white-space:nowrap}.led .a.p{color:var(--em-fg)}.led .a.n{color:var(--cr-fg)}
+.brand{width:64px;height:64px;border-radius:18px;background:var(--brand-primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.8rem;font-weight:800;margin:20px auto 12px}
+.center{text-align:center}
+/* ---- bottom nav (5 / 6) ---- */
+#nav{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg-card);border-top:1px solid var(--border-subtle);padding-bottom:env(safe-area-inset-bottom,0px)}
+#nav:empty{display:none}
+#nav .in{max-width:480px;margin:0 auto;display:flex}
+#nav button{flex:1;position:relative;background:transparent;color:var(--text-muted);border-radius:0;min-height:62px;flex-direction:column;gap:2px;font-size:.72rem;font-weight:600;padding:6px 2px}
+#nav button .ic{font-size:1.25rem;line-height:1}
+#nav button.on{color:var(--text-primary)}#nav button.on::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;border-radius:0 0 3px 3px;background:var(--accent-emerald)}
+#nav .cnt{position:absolute;top:6px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--danger-crimson);color:#fff;font-size:.66rem;font-weight:700;line-height:18px;text-align:center}
+/* ---- modals (3.3) ---- */
+.md{position:fixed;inset:0;z-index:50;background:rgba(2,6,23,.62);display:flex;align-items:flex-end;justify-content:center}
+.md .box{background:var(--bg-card);width:100%;max-width:480px;border-radius:18px 18px 0 0;padding:16px;max-height:94vh;overflow:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+.md.full{background:var(--brand-primary);align-items:center;color:var(--on-brand)}
+.md.full .box{background:transparent;border-radius:0;text-align:center;max-height:none}
+#agr{height:55vh;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:12px;padding:12px;background:var(--bg-canvas)}
+#agr h3{margin:12px 0 4px}#agr h3:first-child{margin-top:0}#agr p{margin:4px 0}
+.stick{position:sticky;bottom:-16px;background:var(--bg-card);padding-top:10px;margin-top:10px}
+.dots{display:flex;gap:12px;justify-content:center;margin:18px 0}.dots i{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.7)}.dots i.on{background:#fff}
+.pad{display:grid;grid-template-columns:repeat(3,76px);gap:14px;justify-content:center;margin:14px 0}
+.pad button{width:76px;height:76px;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;font-size:1.6rem;min-height:76px;padding:0}
+.pad button.x{visibility:hidden}
+</style></head><body>
+<header id="app-header"><div class="in"><span class="t">Emerger Loan<span id="role" class="role" style="display:none"></span></span><span class="sp"></span>
+<button class="ib" id="bell" data-a="bell" aria-label="Notifications" style="display:none">🔔<span id="bellc" class="cnt" style="display:none"></span></button>
+<button class="ib" id="pinb" data-a="lockbtn" aria-label="Lock app" style="display:none">🔒</button></div></header>
+<div class="w"><div id="banner-zone" role="status" aria-live="polite"></div><div id="drawer"></div><div id="app"><p class="mu">Loading…</p></div></div>
+<nav id="nav" aria-label="Main"></nav><div id="modals"></div>
 <script src="vendor/supabase.js"></script><script src="vendor/jspdf.umd.min.js"></script><script src="vendor/qrcode.js"></script><script src="config.js"></script><script src="extras.js"></script><script src="app.js"></script></body></html>

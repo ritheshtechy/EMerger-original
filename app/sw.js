@@ -1,4 +1,4 @@
-const C='emerger-v2',F=['./','index.html','app.js','extras.js','config.js','vendor/supabase.js','vendor/jspdf.umd.min.js','vendor/qrcode.js'];
+const C='emerger-v3',F=['./','index.html','app.js','extras.js','config.js','vendor/supabase.js','vendor/jspdf.umd.min.js','vendor/qrcode.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;
