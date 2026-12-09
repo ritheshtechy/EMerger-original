@@ -7,7 +7,7 @@ alter table loans add column if not exists signed_name text, add column if not e
 -- The old sign_loan(lid) is removed so a loan cannot be signed without the agreement text and fingerprint.
 drop function if exists sign_loan(bigint);
 
-create function sign_loan(lid bigint, txt text, h text) returns void language plpgsql security definer set search_path=public as $$
+create or replace function sign_loan(lid bigint, txt text, h text) returns void language plpgsql security definer set search_path=public as $$
 declare l loans; nm text;
 begin
  if txt is null or length(txt)<300 or length(txt)>20000 then raise exception 'Agreement text is missing'; end if;
