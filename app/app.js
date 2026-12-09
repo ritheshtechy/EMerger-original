@@ -32,14 +32,15 @@ async function enter(){
 }
 async function load(){
  const q=(t,o)=>{let x=sb.from(t).select('*');return o?x.order(o,{ascending:false}):x};
- const [lo,re,lf,pr,nt,se]=await Promise.all([q('loans','id'),q('repayments','id'),q('late_fees'),q('profiles'),sb.from('notifications').select('*').order('id',{ascending:false}).limit(20),q('settings')]);
+ const [lo,re,lf,pr,nt,se]=await Promise.all([q('loans','id'),q('repayments','id'),q('late_fees'),q('profiles'),sb.from('notifications').select('*').order('id',{ascending:false}).limit(50),q('settings')]);
  D={loans:lo.data||[],reps:re.data||[],lf:lf.data||[],pr:pr.data||[],nt:nt.data||[],set:Object.fromEntries((se.data||[]).map(s=>[s.key,+s.value]))};
  if(me.role==='owner'){
   const [le,au,iv,fs]=await Promise.all([sb.from('ledger_entries').select('*').order('id',{ascending:false}).limit(30),sb.from('audit_log').select('*').order('id',{ascending:false}).limit(30),q('invites','created_at'),sb.rpc('fund_summary')]);
   D.led=le.data||[];D.au=au.data||[];D.iv=iv.data||[];D.fs=fs.data;
  }
  D.owner=(await sb.rpc('owner_info')).data||{};
- draw();
+ const mine=D.pr.find(p=>p.id===me.id);if(mine)me=mine;
+ ntCheck();draw();
 }
 const ARGS={
  request_loan:()=>({amt:P('amt')}),cancel_loan:d=>({lid:+d.id}),sign_loan:d=>({lid:+d.id}),
@@ -63,12 +64,14 @@ document.addEventListener('click',async e=>{
  const t=e.target.closest('[data-t]');if(t){tab=t.dataset.t;draw();return}
  const pf=e.target.closest('[data-pdf]');if(pf){e.preventDefault();makePdf(pf.dataset.pdf,pf.dataset.id);return}
  const b=e.target.closest('[data-a]');if(!b)return;const d=b.dataset;b.disabled=true;msg='';
+ try{
  const f=ACT[d.a]||ACT2[d.a];if(f)await f(d);
  else{
   const {error}=await sb.rpc(d.a,ARGS[d.a](d));msg=error?error.message:(OK[d.a]||'');if(!error&&d.a==='submit_repayment'){payStep=null;msg='Repayment submitted. The owner will confirm it.'}
   if(!error&&d.a==='create_invite')tab='members';
   await load();return}
- draw()});
+ draw()
+ }finally{b.disabled=false}});  // static buttons (bell, PIN, log out) must work again after use
 document.addEventListener('input',e=>{if(e.target.id==='amt')prev();else if(e.target.id==='ra')prevR()});
 function prev(){const a=P('amt'),f=fee(a);$('pv').textContent=a?'Processing fee '+fm(f)+' · you receive '+fm(a-f)+' · you owe '+fm(a)+' · due in '+D.set.term_days+' days':''}
 function prevR(){const a=P('ra'),l=D.loans.find(x=>x.member_id===me.id&&OPEN.includes(x.status));if(l)$('pr').textContent='Pay '+fm(a+lfDue(l))+' = '+fm(a)+' principal'+(lfDue(l)?' + '+fm(lfDue(l))+' late fees':'')+' (no repayment fee)'}
@@ -90,8 +93,7 @@ function memberView(){
   if(OPEN.includes(l.status))o+=''+repayBox(l,oP);
   o+='</div>'}
  o+='<div class="card"><h2>History</h2><div class="sc"><table><tr><th>#</th><th>Amount</th><th>Status</th><th>On time</th><th></th></tr>'+h.map(x=>'<tr><td>'+x.id+'</td><td>'+fm(x.principal)+'</td><td>'+tg(x)+'</td><td>'+(x.status==='closed'?(x.closed_on_time?'Yes':'No'):'')+'</td><td>'+(['awaiting_signature','awaiting_payout','active','overdue','defaulted','closed'].includes(x.status)?'<a href="#" data-pdf="agreement" data-id="'+x.id+'">Agreement PDF</a>':'')+'</td></tr>').join('')+'</table></div></div>';
- return o+rcpts(me.id)+notes()}
-const notes=()=>'<div class="card"><h2>Notifications</h2>'+(D.nt.slice(0,10).map(n=>'<div><b>'+esc(n.title)+'</b> '+esc(n.body)+' <span class="mu">'+new Date(n.created_at).toLocaleDateString()+'</span></div>').join('')||'<span class="mu">None</span>')+'</div>';
+ return o+rcpts(me.id)}
 
 function ownerView(){
  const T=['inbox','members','pool','reports','settings','audit'],ls=s=>D.loans.filter(l=>l.status===s),fs=D.fs||{};let o='<div class="row tabs">'+T.map(t=>'<button data-t="'+t+'" class="'+(t===tab?'on':'')+'">'+t[0].toUpperCase()+t.slice(1)+'</button>').join('')+'</div>';
@@ -109,15 +111,15 @@ function ownerView(){
   o+='<div class="card"><h2>Member performance</h2><div class="sc"><table><tr><th>Member</th><th>On-time</th><th>Limit</th><th>Overdue now</th></tr>'+D.pr.filter(m=>m.role==='member').map(m=>{const c=D.loans.filter(l=>l.member_id===m.id&&l.status==='closed'),ot=c.filter(l=>l.closed_on_time).length,od=op.filter(l=>l.member_id===m.id&&l.status!=='active').reduce((s,l)=>s+outP(l),0);return'<tr><td>'+esc(m.full_name)+'</td><td>'+(c.length?ot+'/'+c.length:'–')+'</td><td>'+fm(m.current_limit)+'</td><td>'+fm(od)+'</td></tr>'}).join('')+'</table></div></div>';
   o+='<div class="card"><h2>Risk</h2>'+(op.filter(l=>l.status!=='active').map(l=>esc(U(l.member_id).full_name)+': '+fm(outP(l))+' outstanding, '+(-dd(l.due_date))+' days late, late fees '+fm(lfDue(l))).join('<br>')||'<span class="mu">No overdue loans</span>')+'<br><span class="mu">Expected collections: '+fm(fs.outstanding||0)+'</span></div>'}
  if(tab==='settings')o+=settingsView();
- if(tab==='audit')o+='<div class="card"><h2>Audit log</h2>'+(D.au.map(a=>'<div>'+new Date(a.created_at).toLocaleString()+': '+esc(a.action)+' '+esc(a.target_table)+' '+esc(a.target_id)+'</div>').join('')||'<span class="mu">Empty</span>')+'<div class="row"><button class="g" data-a="daily_job">Run daily job now</button><button class="g" data-a="exportcsv">Backup: download CSV</button><span class="mu">Runs automatically at midnight IST. Safe to run again.</span></div></div>'+notes();
+ if(tab==='audit')o+='<div class="card"><h2>Audit log</h2>'+(D.au.map(a=>'<div>'+new Date(a.created_at).toLocaleString()+': '+esc(a.action)+' '+esc(a.target_table)+' '+esc(a.target_id)+'</div>').join('')||'<span class="mu">Empty</span>')+'<div class="row"><button class="g" data-a="daily_job">Run daily job now</button><button class="g" data-a="exportcsv">Backup: download CSV</button><span class="mu">Runs automatically at midnight IST. Safe to run again.</span></div></div>';
  return o}
 
 function draw(){
  if(!sb)return;const sp=$('agr')?$('agr').scrollTop:0;
- $('out').style.display=hasUser?'':'none';$('pinb').style.display=me?'':'none';$('who').textContent=me?me.full_name+' · '+me.role:'';
+ $('out').style.display=hasUser?'':'none';$('pinb').style.display=me?'':'none';$('who').textContent=me?me.full_name+' · '+me.role:'';ntBadge();
  let v;
  if(!me)v=hasUser?joinView():loginView();
  else if(!me.mobile)v=mobView();
  else v=locked?lockView():!D?'<p class="mu">Loading…</p>':me.role==='owner'?ownerView():memberView();
- $('app').innerHTML=(msg?'<div class="msg">'+esc(msg)+'</div>':'')+(showPin&&me&&!locked?pinCard():'')+v;if($('agr')){$('agr').scrollTop=sp;agrCheck()}}
+ $('app').innerHTML=(msg?'<div class="msg">'+esc(msg)+'</div>':'')+(showNt&&me&&me.mobile&&!locked?ntPanel():'')+(showPin&&me&&!locked?pinCard():'')+v;if($('agr')){$('agr').scrollTop=sp;agrCheck()}}
 boot();
