@@ -4,21 +4,20 @@ const P=i=>R((parseFloat($(i)&&$(i).value)||0)*100);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const NM={pending_owner_approval:'Pending approval',queued:'Queued',awaiting_signature:'Awaiting signature',awaiting_payout:'Awaiting payout',active:'Active',overdue:'Overdue',defaulted:'Defaulted',closed:'Closed',rejected:'Rejected',cancelled:'Cancelled',expired:'Expired'};
 const LIVE=['pending_owner_approval','queued','awaiting_signature','awaiting_payout','active','overdue','defaulted'],OPEN=['active','overdue','defaulted'],PAST=['closed','rejected','cancelled','expired'];
-let sb,isOwnerMail=false,me=null,D=null,hasUser=false,tab=null,msg='',mk='e',busy=false,tm,booted=false,mx=null,showCash=false,mch=null,drawer=false,lfilt='all',clr;
+let sb,isOwnerMail=false,me=null,D=null,hasUser=false,tab=null,msg='',mk='e',busy=false,tm,booted=false,drawer=false,lfilt='all',clr;
 const ist=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
 const dd=d=>Math.round((Date.parse(d)-Date.parse(ist()))/864e5);
 const U=id=>(D.pr.find(u=>u.id===id)||{full_name:'?',upi_id:''});
 const outP=l=>l.principal-D.reps.filter(r=>r.loan_id===l.id&&r.status==='confirmed').reduce((s,r)=>s+r.principal_paid,0);
 const lfDue=l=>D.lf.filter(f=>f.loan_id===l.id).reduce((s,f)=>s+f.amount,0)-l.late_fee_paid;
 const fee=a=>R(a*D.set.fee_rate_bps/10000);
-const isMQ=l=>l.loan_type==='merchant_qr';
 const upi=(pa,pn,a,n)=>'upi://pay?pa='+encodeURIComponent(pa).replace('%40','@')+'&pn='+encodeURIComponent(pn)+(a?'&am='+(a/100).toFixed(2):'')+'&cu=INR&tn='+encodeURIComponent((n||'Emerger Loan').slice(0,40));
 const MT=[['home','Home','🏠'],['history','History','🧾'],['profile','Profile','👤']],OT=[['inbox','Inbox','📥'],['pool','Pool','💰'],['members','Members','👥'],['reports','Reports','📊'],['settings','Settings','⚙️']];
 
 async function boot(){
  if(!window.CFG||CFG.url.includes('YOUR-PROJECT')){$('app').innerHTML='<div class="bn e">Open <code>app/config.js</code> and paste your Supabase URL and anon key.</div>';return}
  sb=supabase.createClient(CFG.url,CFG.key,{auth:{flowType:'pkce'}});
- sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'){me=null;D=null;hasUser=false;tab=null;drawer=false;mch=null;draw()}});
+ sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'){me=null;D=null;hasUser=false;tab=null;drawer=false;draw()}});
  const {data}=await sb.auth.getSession();
  if(data.session)await enter();else draw();
 }
@@ -36,7 +35,6 @@ async function load(){
  const q=(t,o)=>{let x=sb.from(t).select('*');return o?x.order(o,{ascending:false}):x};
  const [lo,re,lf,pr,nt,se,lh]=await Promise.all([q('loans','id'),q('repayments','id'),q('late_fees'),q('profiles'),sb.from('notifications').select('*').order('id',{ascending:false}).limit(20),q('settings'),sb.from('limit_history').select('*').order('id',{ascending:false}).limit(30)]);
  D={loans:lo.data||[],reps:re.data||[],lf:lf.data||[],pr:pr.data||[],nt:nt.data||[],lh:lh.data||[],set:Object.fromEntries((se.data||[]).map(s=>[s.key,+s.value]))};
- if(mx===null)mx=!(await sb.from('loans').select('loan_type').limit(1)).error;
  if(me.role==='owner'){
   const [le,au,iv,fs]=await Promise.all([sb.from('ledger_entries').select('*').order('id',{ascending:false}).limit(30),sb.from('audit_log').select('*').order('id',{ascending:false}).limit(30),q('invites','created_at'),sb.rpc('fund_summary')]);
   D.led=le.data||[];D.au=au.data||[];D.iv=iv.data||[];D.fs=fs.data;
@@ -46,11 +44,11 @@ async function load(){
 }
 const ARGS={
  request_loan:()=>({amt:P('amt')}),cancel_loan:d=>({lid:+d.id}),
- approve_loan:d=>({lid:+d.id}),reject_loan:d=>({lid:+d.id}),reject_payout:d=>({lid:+d.id}),queue_move:d=>({lid:+d.id,dir:+d.dir}),
+ approve_loan:d=>({lid:+d.id}),reject_loan:d=>({lid:+d.id}),queue_move:d=>({lid:+d.id,dir:+d.dir}),
  mark_paid:d=>({lid:+d.id,utr:($('u'+d.id).value||'').trim()}),submit_repayment:d=>({lid:+d.id,pa:payStep?payStep.amt:P('ra'),utr:($('utr').value||'').trim()}),
  confirm_repayment:d=>({rid:+d.id}),reject_repayment:d=>({rid:+d.id}),owner_cash:d=>({kind:d.k,amt:P('pa')}),
  set_limit:d=>({mid:d.id,amt:P('lm'+d.id)}),set_status:d=>({mid:d.id,st:d.v}),create_invite:()=>({}),daily_job:()=>({}),update_setting:d=>({k:d.k,v:Math.round(parseFloat($('s_'+d.k).value)*(+d.div))})};
-const OK={request_loan:'Request sent to the owner.',create_invite:'Invite code created.',daily_job:'Daily job ran.',update_setting:'Setting saved.',approve_loan:'Approved.',reject_loan:'Rejected.',reject_payout:'Payout rejected.',mark_paid:'Marked as paid.',confirm_repayment:'Repayment confirmed.',reject_repayment:'Repayment rejected.',owner_cash:'Pool updated.',set_limit:'Limit updated.',set_status:'Member updated.',cancel_loan:'Request cancelled.'};
+const OK={request_loan:'Request sent to the owner.',create_invite:'Invite code created.',daily_job:'Daily job ran.',update_setting:'Setting saved.',approve_loan:'Approved.',reject_loan:'Rejected.',mark_paid:'Marked as paid.',confirm_repayment:'Repayment confirmed.',reject_repayment:'Repayment rejected.',owner_cash:'Pool updated.',set_limit:'Limit updated.',set_status:'Member updated.',cancel_loan:'Request cancelled.'};
 const ACT={
  async google(){const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname,queryParams:{prompt:'select_account'}}});
   if(error)msg=error.message},
@@ -62,7 +60,7 @@ const ACT={
  async logout(){await sb.auth.signOut()},
  bell(){drawer=!drawer;if(drawer)seenAll()},
  lockbtn(){if(hasPin()){locked=true;drawer=false}else{showPin=true;drawer=false;tab=me.role==='owner'?'settings':'profile';msg='Set a PIN below to use the lock.';mk='i'}},
- cashtoggle(){showCash=!showCash}};
+};
 function mobile(){const m=($('mob').value||'').replace(/[\s-]/g,'').replace(/^(\+91|91|0)(?=\d{10}$)/,'');if(!/^[6-9]\d{9}$/.test(m)){msg='Enter a valid 10 digit Indian mobile number.';return null}return m}
 document.addEventListener('click',async e=>{
  const t=e.target.closest('[data-t]');if(t){tab=t.dataset.t;drawer=false;window.scrollTo(0,0);draw();return}
@@ -80,12 +78,10 @@ document.addEventListener('click',async e=>{
    await load()}
  }finally{busy=false;b.disabled=false}
  fresh=mk==='s'||!msg;draw()});
-document.addEventListener('input',e=>{const i=e.target.id;if(i==='amt')prev();else if(i==='ra')prevR();else if(i==='mamt'){if(mch){mch.amt=P('mamt');$('mbd').innerHTML=mBreak(mch.amt)}}});
+document.addEventListener('input',e=>{const i=e.target.id;if(i==='amt')prev();else if(i==='ra')prevR();});
 function prev(){const a=P('amt'),f=fee(a);$('pv').textContent=a?'Fee '+fm(f)+' • You receive '+fm(a-f)+' • You owe '+fm(a)+' • due in '+D.set.term_days+' days':''}
 function prevR(){const a=P('ra'),l=D.loans.find(x=>x.member_id===me.id&&OPEN.includes(x.status));if(l&&$('pr'))$('pr').textContent='Pay '+fm(a+lfDue(l))+' = '+fm(a)+' principal'+(lfDue(l)?' + '+fm(lfDue(l))+' late fees':'')+' (no repayment fee)'}
-function mBreak(a){const f=fee(a);return'<div class="row"><span>Merchant receives:</span><b>'+fm(a)+'</b></div><div class="row"><span>Processing fee ('+D.set.fee_rate_bps/100+'%):</span><b>'+fm(f)+'</b></div><div class="row tot"><span>Total you owe ('+D.set.term_days+' days):</span><b>'+fm(a+f)+'</b></div>'}
 const tg=l=>'<span class="tag'+(['overdue','defaulted'].includes(l.status)?' r':['queued','pending_owner_approval'].includes(l.status)?' w':l.status==='active'?' ok':'')+'">'+NM[l.status].toUpperCase()+'</span>';
-const ty=l=>'<span class="tag'+(isMQ(l)?' mq':'')+'">'+(isMQ(l)?'Merchant QR':'Cash Loan')+'</span>';
 const kv=(a,b,c)=>'<div class="row'+(c?' '+c:'')+'"><span class="mu">'+a+'</span><b>'+b+'</b></div>';
 const onTime=mid=>{const c=D.loans.filter(l=>l.member_id===mid&&l.status==='closed');return c.length?c.filter(l=>l.closed_on_time).length+'/'+c.length+' on time':'no closed loans yet'};
 
@@ -100,12 +96,8 @@ function joinView(){const ow=isOwnerMail;
 function memberView(){return tab==='history'?memberHistory():tab==='profile'?memberProfile():memberHome()}
 function cashForm(){const m=me,ap=Math.floor(m.current_limit*D.set.auto_approve_pct/10000);
  return'<div class="card"><h2>Request a cash loan</h2><label class="f" for="amt">Amount (₹)</label><input id="amt" type="number" inputmode="decimal" placeholder="₹ amount"><div class="chips"><button type="button" data-chip="'+D.set.min_loan/100+'">Min</button><button type="button" data-chip="'+ap+'">'+D.set.auto_approve_pct+'% Auto-Approve</button><button type="button" data-chip="'+m.current_limit/100+'">Max</button></div><div id="pv" class="bd mu sm">Fee • You receive • You owe appear here</div><button class="blk" data-a="request_loan">Continue</button><p class="mu sm">Min '+fm(D.set.min_loan)+'. Up to '+D.set.auto_approve_pct+'% of your limit is auto-approved.</p></div>'}
-function checkoutCard(){const a=mch.amt||0;
- return'<div class="card"><h2>Pay merchant</h2><div class="bd">'+kv('Merchant',esc(mch.name))+kv('UPI ID',esc(mch.upi))+'</div><label class="f" for="mamt">Amount (₹)'+(mch.fixed?' — set by the merchant QR':'')+'</label><input id="mamt" type="number" inputmode="decimal" value="'+(a?a/100:'')+'" placeholder="Bill amount"'+(mch.fixed?' readonly':'')+'><div class="bd" id="mbd">'+mBreak(a)+'</div><div class="row"><button class="ok" style="flex:1" data-a="merch_read">Read Agreement &amp; Pay</button><button class="g" data-a="merch_cancel">Cancel</button></div></div>'}
-function waitCard(l){const bill=l.principal-l.disbursal_fee;
- return'<div class="card"><div class="row sb"><b>Merchant payment #'+l.id+'</b>'+tg(l)+'</div><p class="b">'+(l.status==='awaiting_payout'?'Approved. Waiting for Owner to pay Merchant…':'Waiting for Owner to pay Merchant…')+'</p><div class="bd">'+kv('Merchant',esc(l.merchant_name))+kv('UPI ID',esc(l.merchant_upi))+kv('Merchant receives',fm(bill))+kv('You will owe',fm(l.principal))+'</div>'+(l.status==='queued'?'<p class="mu sm">Queued until the pool has funds. Expires '+new Date(l.queue_expires_at).toLocaleDateString()+'.</p>':'')+(['pending_owner_approval','queued'].includes(l.status)?'<button class="g blk" data-a="cancel_loan" data-id="'+l.id+'">Cancel Request</button>':'')+'</div>'}
 function loanCard(l){const oP=outP(l),lf=lfDue(l),days=dd(l.due_date),pend=D.reps.find(r=>r.loan_id===l.id&&r.status==='pending');
- return'<div class="card"><div class="row sb"><b>Loan #'+l.id+'</b><span>'+tg(l)+' '+ty(l)+'</span></div><p class="mu" style="margin:0">'+(isMQ(l)?'Paid to '+esc(l.merchant_name)+'. ':'')+'Due '+esc(l.due_date||'')+' · <b>'+(days>=0?days+' days left':-days+' days late')+'</b></p><div class="bd">'+kv('Original principal',fm(l.principal))+kv('Paid so far',fm(l.principal-oP))+kv('Accrued late fees',fm(lf))+'<div class="row tot"><span>Total remaining due</span><b>'+fm(oP+lf)+'</b></div></div><p class="mu sm" style="margin:0">Processing fee '+fm(l.disbursal_fee)+' was taken at payout and is included in the principal. <a class="l" href="#" data-pdf="agreement" data-id="'+l.id+'">Agreement PDF</a></p>'+
+ return'<div class="card"><div class="row sb"><b>Loan #'+l.id+'</b><span>'+tg(l)+'</span></div><p class="mu" style="margin:0">Due '+esc(l.due_date||'')+' · <b>'+(days>=0?days+' days left':-days+' days late')+'</b></p><div class="bd">'+kv('Original principal',fm(l.principal))+kv('Paid so far',fm(l.principal-oP))+kv('Accrued late fees',fm(lf))+'<div class="row tot"><span>Total remaining due</span><b>'+fm(oP+lf)+'</b></div></div><p class="mu sm" style="margin:0">Processing fee '+fm(l.disbursal_fee)+' was taken at payout and is included in the principal. <a class="l" href="#" data-pdf="agreement" data-id="'+l.id+'">Agreement PDF</a></p>'+
   (pend?'<div class="lock" style="margin-top:10px">Repayment Pending Owner Confirmation<div class="sm">'+fm(pend.total_paid)+' · UTR '+esc(pend.utr)+'</div></div>':repayBox(l,oP))+'</div>'}
 function memberHome(){
  const m=me,h=D.loans.filter(l=>l.member_id===m.id),l=h.find(x=>LIVE.includes(x.status));let o='';
@@ -113,11 +105,8 @@ function memberHome(){
  o+='<div class="card hero"><div class="row sb" style="margin-top:0"><span class="mu">Available credit</span>'+(m.status!=='active'?'<span class="tag w">'+esc(m.status.toUpperCase())+'</span>':'')+'</div><div class="big">'+fm(avail)+'</div><div class="bar"><i style="width:'+pc+'%"></i></div><div class="row sb sm" style="margin:0"><span class="mu">Total limit '+fm(m.current_limit)+'</span><span class="mu">In use '+fm(used)+'</span></div><div class="sm" style="margin-top:8px">Close on time to unlock +'+fm(D.set.limit_step)+' limit</div></div>';
  if(!l&&m.status==='pending')o+='<div class="card"><h2>Waiting for approval</h2><p class="mu">The owner has to approve your account before you can borrow. You will get a notification.</p></div>';
  else if(!l){
-  if(mch)o+=checkoutCard();
-  else if(mx)o+='<div class="card cta"><button class="ok" data-a="scanopen">📷 Scan &amp; Pay Merchant</button><button class="o" data-a="cashtoggle">💸 Request Cash Loan</button></div>'+(showCash?cashForm():'');
-  else o+=cashForm();
- }else if(isMQ(l)&&['pending_owner_approval','queued','awaiting_payout'].includes(l.status))o+=waitCard(l);
- else if(OPEN.includes(l.status))o+=loanCard(l);
+  o+=cashForm();
+ }else if(OPEN.includes(l.status))o+=loanCard(l);
  else{o+='<div class="card"><div class="row sb"><b>Loan #'+l.id+'</b>'+tg(l)+'</div><p>Principal '+fm(l.principal)+' · processing fee '+fm(l.disbursal_fee)+' · you receive '+fm(l.principal-l.disbursal_fee)+'</p>';
   if(l.status==='awaiting_signature')o+=signBox(l);
   if(['pending_owner_approval','queued'].includes(l.status))o+='<p class="mu">'+(l.status==='queued'?'Expires '+new Date(l.queue_expires_at).toLocaleDateString()+'. ':'The owner will review your request. ')+'</p><button class="g blk" data-a="cancel_loan" data-id="'+l.id+'">Cancel Request</button>';
@@ -127,7 +116,7 @@ function memberHome(){
 function memberHistory(){
  const past=D.loans.filter(l=>l.member_id===me.id&&PAST.includes(l.status));
  return'<h2 style="margin-top:14px">History</h2>'+(past.map(l=>{const rs=D.reps.filter(r=>r.loan_id===l.id&&r.status==='confirmed');
-  return'<div class="card"><div class="row sb" style="margin-top:0"><b>'+new Date(l.created_at).toLocaleDateString()+'</b><span>'+tg(l)+'</span></div><div class="row"><span>'+ty(l)+'</span>'+(l.status==='closed'?'<span class="tag '+(l.closed_on_time?'ok':'r')+'">'+(l.closed_on_time?'ON TIME':'LATE')+'</span>':'')+'</div><div class="bd">'+kv('Principal',fm(l.principal))+kv('Processing fee',fm(l.disbursal_fee))+kv('Late fees paid',fm(l.late_fee_paid))+'</div><div class="row">'+(l.signed_at?'<button class="g" data-pdf="agreement" data-id="'+l.id+'">📄 Agreement PDF</button>':'')+rs.map(r=>'<button class="g" data-pdf="receipt" data-id="'+r.id+'">🧾 Receipt PDF'+(rs.length>1?' #'+r.id:'')+'</button>').join('')+'</div></div>'}).join('')||'<div class="card mu">No past loans yet.</div>')+
+  return'<div class="card"><div class="row sb" style="margin-top:0"><b>'+new Date(l.created_at).toLocaleDateString()+'</b><span>'+tg(l)+'</span></div><div class="row">'+(l.status==='closed'?'<span class="tag '+(l.closed_on_time?'ok':'r')+'">'+(l.closed_on_time?'ON TIME':'LATE')+'</span>':'')+'</div><div class="bd">'+kv('Principal',fm(l.principal))+kv('Processing fee',fm(l.disbursal_fee))+kv('Late fees paid',fm(l.late_fee_paid))+'</div><div class="row">'+(l.signed_at?'<button class="g" data-pdf="agreement" data-id="'+l.id+'">📄 Agreement PDF</button>':'')+rs.map(r=>'<button class="g" data-pdf="receipt" data-id="'+r.id+'">🧾 Receipt PDF'+(rs.length>1?' #'+r.id:'')+'</button>').join('')+'</div></div>'}).join('')||'<div class="card mu">No past loans yet.</div>')+
   '<div class="card"><h2>Statement</h2><p class="mu sm">All your loans and repayments in one PDF.</p><button class="g" data-pdf="statement" data-id="'+me.id+'">Download statement</button></div>'}
 function memberProfile(){const lh=D.lh.filter(x=>x.member_id===me.id);
  return'<div class="card"><h2>Identity</h2>'+kv('Full name',esc(me.full_name))+kv('Email',esc(me.email||''))+kv('Mobile',esc(me.mobile||''))+kv('UPI ID',esc(me.upi_id))+'</div><div class="card"><h2>Limit growth</h2>'+(lh.map(x=>'<div class="li"><b>'+fm(x.old_limit)+' → '+fm(x.new_limit)+'</b><div class="mu sm">'+esc(x.reason||'')+' · '+new Date(x.created_at).toLocaleDateString()+'</div></div>').join('')||'<span class="mu">No changes yet. Your limit grows when you close a loan on time.</span>')+'</div>'+securityCard()}
@@ -136,16 +125,14 @@ function securityCard(){return(showPin?pinCard():'')+'<div class="card"><h2>Secu
 // ---- owner interface (UI_PRD 6)
 function ownerView(){return({inbox:ownerInbox,pool:ownerPool,members:ownerMembers,reports:ownerReports,settings:ownerSettings})[tab||'inbox']()}
 const inboxN=()=>D.loans.filter(l=>['pending_owner_approval','awaiting_payout'].includes(l.status)).length+D.reps.filter(r=>r.status==='pending').length;
-function payRow(l){const m=U(l.member_id),mq=isMQ(l),a=l.principal-l.disbursal_fee,pa=mq?l.merchant_upi:m.upi_id,pn=mq?l.merchant_name:m.full_name,u=upi(pa,pn,a,'Emerger loan #'+l.id);
- return'<div class="li"><div class="row sb" style="margin-top:0"><b>'+esc(m.full_name)+'</b>'+ty(l)+'</div><div class="bd">'+(mq?kv('Merchant',esc(l.merchant_name))+kv('Merchant UPI',esc(l.merchant_upi))+kv('Bill amount to send','<span style="font-size:1.1rem">'+fm(a)+'</span>')+kv('Member owes',fm(l.principal)+' (bill + '+fm(l.disbursal_fee)+' fee)'):kv('Principal',fm(l.principal))+kv('Fee deducted',fm(l.disbursal_fee))+'<div class="row tot"><span>Net payout</span><b style="font-size:1.1rem">'+fm(a)+'</b></div>'+kv('Member UPI',esc(m.upi_id)))+'</div>'+
-  '<div class="row"><a class="btn ok" style="flex:1" href="'+u+'">'+(mq?'Pay Merchant in UPI App':'Pay Member in UPI App')+'</a></div><div class="row">'+cpBtn(pa,'Copy UPI')+cpBtn((a/100).toFixed(2),'Copy Amount')+'</div>'+
-  (mq?'<details><summary>Show QR</summary>'+qr(u)+'</details>':qr(u))+
-  '<div class="row"><input id="u'+l.id+'" placeholder="12-digit UTR" inputmode="numeric"><button class="ok" data-a="mark_paid" data-id="'+l.id+'">'+(mq?'Mark Merchant Paid':'Mark as Paid')+'</button></div><div class="row"><a class="l sm" href="#" data-pdf="agreement" data-id="'+l.id+'">Signed agreement (PDF)</a>'+(mq?'<button class="r cp" data-a="reject_payout" data-id="'+l.id+'">Reject</button>':'')+'</div></div>'}
+function payRow(l){const m=U(l.member_id),a=l.principal-l.disbursal_fee,u=upi(m.upi_id,m.full_name,a,'Emerger loan #'+l.id);
+ return'<div class="li"><div class="row sb" style="margin-top:0"><b>'+esc(m.full_name)+'</b></div><div class="bd">'+kv('Principal',fm(l.principal))+kv('Fee deducted',fm(l.disbursal_fee))+'<div class="row tot"><span>Net payout</span><b style="font-size:1.1rem">'+fm(a)+'</b></div>'+kv('Member UPI',esc(m.upi_id))+'</div>'+
+  '<div class="row"><a class="btn ok" style="flex:1" href="'+u+'">Pay Member in UPI App</a></div><div class="row">'+cpBtn(m.upi_id,'Copy UPI')+cpBtn((a/100).toFixed(2),'Copy Amount')+'</div>'+qr(u)+
+  '<div class="row"><input id="u'+l.id+'" placeholder="12-digit UTR" inputmode="numeric"><button class="ok" data-a="mark_paid" data-id="'+l.id+'">Mark as Paid</button></div><div class="row"><a class="l sm" href="#" data-pdf="agreement" data-id="'+l.id+'">Signed agreement (PDF)</a></div></div>'}
 function ownerInbox(){
- const ls=s=>D.loans.filter(l=>l.status===s),fs=D.fs||{},po=ls('awaiting_payout'),mq=po.filter(isMQ),cs=po.filter(l=>!isMQ(l));let o='<h2 style="margin-top:14px">Inbox</h2>';
- if(mx)o+='<div class="card"><div class="row sb" style="margin-top:0"><h2 style="margin:0">Merchant QR payouts</h2><span class="tag mq">MERCHANT QR</span></div><p class="mu sm">Check the payee name your UPI app shows matches the merchant before you pay.</p>'+(mq.map(payRow).join('')||'<span class="mu">Nothing to pay</span>')+'</div>';
- o+='<div class="card"><h2>Cash loan payouts</h2><p class="mu sm">Check the payee name your UPI app shows matches the member before you pay. If your bank blocks the payment link, copy the UPI ID and amount, or share the QR, and pay from your payment app.</p>'+(cs.map(payRow).join('')||'<span class="mu">Nothing to pay out</span>')+'</div>';
- o+='<div class="card"><h2>Loan approvals</h2>'+(ls('pending_owner_approval').map(l=>{const m=U(l.member_id);return'<div class="li"><div class="row sb" style="margin-top:0"><b>'+esc(m.full_name)+'</b>'+ty(l)+'</div><div class="sm mu">'+(isMQ(l)?'Pay '+esc(l.merchant_name)+' '+fm(l.principal-l.disbursal_fee)+' · owes '+fm(l.principal):'Requested '+fm(l.principal))+' · limit '+fm(m.current_limit||0)+' · '+onTime(l.member_id)+'</div><div class="row"><button class="ok" data-a="approve_loan" data-id="'+l.id+'">Approve</button><button class="r" data-a="reject_loan" data-id="'+l.id+'">Reject</button></div></div>'}).join('')||'<span class="mu">Nothing pending</span>')+'</div>';
+ const ls=s=>D.loans.filter(l=>l.status===s),fs=D.fs||{},cs=ls('awaiting_payout');let o='<h2 style="margin-top:14px">Inbox</h2>';
+ o+='<div class="card"><h2>Awaiting payout</h2><p class="mu sm">Check the payee name your UPI app shows matches the member before you pay. If your bank blocks the payment link, copy the UPI ID and amount, or share the QR, and pay from your payment app.</p>'+(cs.map(payRow).join('')||'<span class="mu">Nothing to pay out</span>')+'</div>';
+ o+='<div class="card"><h2>Loan approvals</h2>'+(ls('pending_owner_approval').map(l=>{const m=U(l.member_id);return'<div class="li"><div class="row sb" style="margin-top:0"><b>'+esc(m.full_name)+'</b></div><div class="sm mu">Requested '+fm(l.principal)+' · limit '+fm(m.current_limit||0)+' · '+onTime(l.member_id)+'</div><div class="row"><button class="ok" data-a="approve_loan" data-id="'+l.id+'">Approve</button><button class="r" data-a="reject_loan" data-id="'+l.id+'">Reject</button></div></div>'}).join('')||'<span class="mu">Nothing pending</span>')+'</div>';
  o+='<div class="card"><h2>Repayments to confirm</h2><p class="mu sm">Before confirming, check the amount, sender and UTR in your bank or UPI app.</p>'+(D.reps.filter(r=>r.status==='pending').map(r=>'<div class="li"><div class="row sb" style="margin-top:0"><b>'+esc(U(r.member_id).full_name)+'</b><b>'+fm(r.total_paid)+'</b></div><div class="sm mu">'+fm(r.principal_paid)+' principal'+(r.fee?' + fee '+fm(r.fee):'')+(r.late_fee_paid?' + late '+fm(r.late_fee_paid):'')+' · '+new Date(r.created_at).toLocaleString()+'</div><div class="row"><span>UTR <b>'+esc(r.utr)+'</b></span>'+cpBtn(r.utr,'Copy UTR')+'</div><div class="row"><button class="ok" data-a="confirm_repayment" data-id="'+r.id+'">Confirm Repayment</button><button class="r" data-a="reject_repayment" data-id="'+r.id+'">Reject UTR</button></div></div>').join('')||'<span class="mu">None</span>')+'</div>';
  const q=ls('queued').sort((a,b)=>a.queue_position-b.queue_position);
  o+='<div class="card"><h2>Queue</h2>'+(q.map(l=>'<div class="row sb">'+esc(U(l.member_id).full_name)+' · '+fm(l.principal)+' · expires in '+Math.max(0,Math.ceil((Date.parse(l.queue_expires_at)-Date.now())/864e5))+'d<span><button class="g cp" data-a="queue_move" data-dir="-1" data-id="'+l.id+'">↑</button> <button class="g cp" data-a="queue_move" data-dir="1" data-id="'+l.id+'">↓</button></span></div>').join('')||'<span class="mu">Empty</span>')+'<p class="mu sm">Free pool: '+fm(fs.free||0)+'</p></div>';
@@ -179,7 +166,7 @@ function banner(){const z=$('banner-zone');z.innerHTML=busy?'<div class="bn l">L
 function navHtml(){if(!me||locked||!D||!me.mobile)return'';const T=me.role==='owner'?OT:MT,n=inboxN();
  return'<div class="in">'+T.map(([k,t,i])=>'<button data-t="'+k+'" class="'+(k===tab?'on':'')+'"'+(k===tab?' aria-current="page"':'')+'><span class="ic">'+i+'</span>'+t+(k==='inbox'&&n?'<span class="cnt">'+n+'</span>':'')+'</button>').join('')+'</div>'}
 let lastModals='';
-function renderModals(){const h=modalsHtml();if(h!==lastModals){lastModals=h;$('modals').innerHTML=h;if(typeof scanAfterRender==='function')scanAfterRender()}}
+function renderModals(){const h=modalsHtml();if(h!==lastModals){lastModals=h;$('modals').innerHTML=h}}
 function snapshot(){const s={},a=document.activeElement;document.querySelectorAll('#app input[id]').forEach(i=>{s[i.id]=i.value});return{s,f:a&&a.id&&$('app').contains(a)?a.id:null}}
 let fresh=false;
 function restore(x){if(!fresh)for(const k in x.s){const i=$(k);if(i&&i.value!==x.s[k])i.value=x.s[k]}fresh=false;if(x.f&&$(x.f))try{$(x.f).focus()}catch(e){}}

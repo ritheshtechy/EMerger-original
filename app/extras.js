@@ -1,4 +1,4 @@
-// PDFs, PIN lock, agreement reader, merchant QR scanner, settings and UPI helpers
+// PDFs, PIN lock, agreement reader, settings and UPI helpers
 const Rs=p=>'Rs '+(p/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const qr=t=>{try{const q=qrcode(0,'M');q.addData(t);q.make();return'<div class="row"><img alt="UPI QR" src="'+q.createDataURL(4,2)+'" style="background:#fff;padding:4px;border-radius:8px"><button type="button" class="g" data-share="'+esc(t)+'">Share QR</button></div>'}catch(e){return''}};
 const cpBtn=(v,l)=>v?'<button type="button" class="g cp" data-copy="'+esc(v)+'">'+(l||'Copy UPI ID')+'</button>':'';
@@ -17,19 +17,19 @@ document.addEventListener('click',async e=>{
  catch(err){if(err&&err.name!=='AbortError')flash(s,'Share failed')}});
 
 // ---- Loan agreement: one text is used for the in-app reader, the saved signature record and the PDF
-function agrText(l,m){const S=D.set,o=D.owner||{},mq=l.loan_type==='merchant_qr',bill=l.principal-l.disbursal_fee;
+function agrText(l,m){const S=D.set,o=D.owner||{};
  return['## Parties','Lender: '+(o.name||'Lender')+' (UPI '+(o.upi_id||'')+')','Borrower: '+m.full_name+' ('+(m.email||'')+', mobile '+(m.mobile||'')+', UPI '+m.upi_id+')',
- '## Loan terms',...(mq?['Merchant payment: the lender pays '+l.merchant_name+' (UPI '+l.merchant_upi+') on your behalf.','Amount paid to the merchant: '+Rs(bill),'Processing fee ('+S.fee_rate_bps/100+'% of that amount): '+Rs(l.disbursal_fee)+', added to what you owe','Total you must repay (principal): '+Rs(l.principal)]:['Principal (the amount you must repay): '+Rs(l.principal),'Processing fee ('+S.fee_rate_bps/100+'% of principal): '+Rs(l.disbursal_fee)+', deducted from the amount paid out','Amount you will receive: '+Rs(l.principal-l.disbursal_fee)]),'Term: '+S.term_days+' days from payout. The due date is set when the lender pays out.','Interest: none.',
+ '## Loan terms','Principal (the amount you must repay): '+Rs(l.principal),'Processing fee ('+S.fee_rate_bps/100+'% of principal): '+Rs(l.disbursal_fee)+', deducted from the amount paid out','Amount you will receive: '+Rs(l.principal-l.disbursal_fee),'Term: '+S.term_days+' days from payout. The due date is set when the lender pays out.','Interest: none.',
  '## Repayment','You may repay in parts or in full on or before the due date. There is no fee on repayment; the only fee is the processing fee above. Payment is made by UPI to the lender and counts only after the lender confirms it against the UTR.',
  '## Late payment','If principal remains after the due date plus a grace period of '+S.grace_days+' days, a late fee of '+S.late_fee_rate_bps_per_day/100+'% of the outstanding principal is charged per day for up to '+S.late_fee_max_days+' days. Accrued late fees are payable together with each repayment. After that period the loan is marked defaulted and your account is suspended.',
  '## Credit limit','Your limit is currently '+Rs(m.current_limit||0)+'. It may be increased after an on-time full repayment, up to the pool ceiling, and may be changed or withdrawn by the lender.',
  '## Electronic acceptance','By clicking "I agree, e-sign" you confirm that you have read this whole agreement, that you understand it, and that you accept it. Your acceptance is recorded with your account, the date and time, and a fingerprint of this exact text. This is a template and not legal advice.'].reduce((a,x)=>a+(x.startsWith('## ')?(a?'\n\n':'')+x:'\n'+x),'')}
 const agrHtml=t=>t.split('\n\n').map(b=>{const ln=b.split('\n');return'<h3>'+esc(ln[0].replace(/^## /,''))+'</h3>'+ln.slice(1).map(x=>'<p>'+esc(x)+'</p>').join('')}).join('');
 const sha256hex=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
-let rd=null,agrRead=false,mLoan=null;
+let rd=null,agrRead=false;
 function signBox(l){return'<p class="mu">Your loan is approved. Read the full agreement here in the app, then e-sign it. You cannot sign without reading to the end.</p><button class="ok blk" data-a="readopen" data-id="'+l.id+'">Read and sign agreement</button>'}
-function agrModal(){let txt;if(rd==='m')txt=agrText(mLoan,me);else{const l=D.loans.find(x=>x.id===rd);if(!l)return'';txt=agrText(l,U(l.member_id))}
- return'<div class="md" id="modal-agreement" role="dialog" aria-modal="true" aria-label="Loan agreement"><div class="box"><h2>Loan agreement</h2><div id="agr" tabindex="0">'+agrHtml(txt)+'<p class="mu center">— End of agreement —</p></div><div class="stick"><p class="mu sm" id="agrhint">'+(agrRead?'You have reached the end. You can now e-sign.':'Scroll to the bottom to enable signing')+'</p><div class="row"><button class="g" data-a="readclose">Close</button><button class="ok" style="flex:1" id="signb" data-a="'+(rd==='m'?'merch_sign':'sign_loan')+'"'+(rd==='m'?'':' data-id="'+rd+'"')+(agrRead?'':' disabled')+'>I Agree, E-Sign</button></div></div></div></div>'}
+function agrModal(){const l=D.loans.find(x=>x.id===rd);if(!l)return'';const txt=agrText(l,U(l.member_id));
+ return'<div class="md" id="modal-agreement" role="dialog" aria-modal="true" aria-label="Loan agreement"><div class="box"><h2>Loan agreement</h2><div id="agr" tabindex="0">'+agrHtml(txt)+'<p class="mu center">— End of agreement —</p></div><div class="stick"><p class="mu sm" id="agrhint">'+(agrRead?'You have reached the end. You can now e-sign.':'Scroll to the bottom to enable signing')+'</p><div class="row"><button class="g" data-a="readclose">Close</button><button class="ok" style="flex:1" id="signb" data-a="sign_loan" data-id="'+rd+'"'+(agrRead?'':' disabled')+'>I Agree, E-Sign</button></div></div></div></div>'}
 function agrCheck(){const e=$('agr');if(!e)return;if(e.scrollTop+e.clientHeight>=e.scrollHeight-8||e.scrollHeight<=e.clientHeight+4)agrRead=true;
  if(agrRead){const b=$('signb'),h=$('agrhint');if(b)b.disabled=false;if(h)h.textContent='You have reached the end. You can now e-sign.'}}
 document.addEventListener('scroll',e=>{if(e.target&&e.target.id==='agr')agrCheck()},true);
@@ -95,52 +95,15 @@ document.addEventListener('click',e=>{const k=e.target.closest('[data-k]');if(k)
 document.addEventListener('keydown',e=>{if(!locked)return;if(/^\d$/.test(e.key))pinKey(e.key);else if(e.key==='Backspace')pinKey('del');else if(e.key==='Enter'&&!pinLen())pinKey('ok')});
 const pinCard=()=>'<div class="card"><h2>PIN lock</h2><p class="mu sm">'+(hasPin()?'A PIN is set. The app locks after 5 minutes idle and on every launch.':'Set a 6 to 8 digit PIN. The app will lock after 5 minutes idle and on every launch.')+' It is a convenience lock for this device only, not strong protection: anyone with access to this browser profile can bypass it. 5 wrong tries log you out.</p><input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="'+(hasPin()?'New PIN':'PIN')+'" autocomplete="off"><div class="row"><button data-a="pinsave">'+(hasPin()?'Change PIN':'Set PIN')+'</button>'+(hasPin()?'<button class="r" data-a="pinoff">Remove PIN</button>':'')+'<button class="g" data-a="pinui">Close</button></div></div>';
 
-// ---- merchant QR scanner (camera frames are decoded on this device by vendor/jsQR.js; nothing is uploaded)
-const UPIRE=/^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,48}$/;
-let scan=false,man=false,scStream=null,scStarting=false,scT=0;
-function parseUpi(s){try{const t=String(s).trim();if(!/^upi:\/\/pay\?/i.test(t))return null;const u=new URL(t.replace(/^upi:\/\/pay/i,'https://x.invalid/pay')),pa=(u.searchParams.get('pa')||'').trim(),pn=(u.searchParams.get('pn')||'').trim(),am=parseFloat(u.searchParams.get('am')||'');
- if(!UPIRE.test(pa))return null;return{upi:pa,name:(pn||pa).slice(0,80),amt:am>0?Math.round(am*100):0,fixed:am>0}}catch(e){return null}}
-function scanModal(){return'<div class="md" id="modal-qr-scanner" role="dialog" aria-modal="true" aria-label="Scan merchant QR"><div class="box"><h2>Scan &amp; Pay Merchant</h2>'+
- (man?'<label class="f" for="mupi">Merchant UPI ID</label><input id="mupi" placeholder="shop@okhdfcbank" autocapitalize="none" autocomplete="off"><label class="f" for="mnm">Merchant name (optional)</label><input id="mnm" placeholder="Shop name" autocomplete="off"><div class="row"><button class="ok blk" data-a="mmanual">Continue</button></div><p class="mu sm" id="scm"></p>'
-  :'<div class="vf"><video id="scv" playsinline muted></video><div class="ret"></div></div><p class="mu sm" id="scm">Point the camera at the merchant’s UPI QR code.</p>')+
- '<div class="row"><button class="g" style="flex:1" data-a="scanman">'+(man?'Use camera instead':'Enter Merchant UPI ID Manually')+'</button><button class="o" data-a="scanclose">Close</button></div></div></div>'}
-const scMsg=t=>{const m=$('scm');if(m)m.textContent=t};
-async function scanStart(v){if(scStream||scStarting)return;scStarting=true;
- try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw 0;const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
-  if(!scan||!$('scv')){s.getTracks().forEach(t=>t.stop());scStarting=false;return}
-  scStream=s;v.srcObject=s;await v.play();scanLoop(v)}
- catch(e){scStream=null;scMsg('Camera not available. Use “Enter Merchant UPI ID Manually” instead.')}scStarting=false}
-function scanStop(){clearTimeout(scT);if(scStream){scStream.getTracks().forEach(t=>t.stop());scStream=null}}
-function scanLoop(v){const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
- const tick=()=>{if(!scStream)return;
-  if(v.readyState>=2&&v.videoWidth&&window.jsQR){const w=Math.min(640,v.videoWidth),h=Math.round(w*v.videoHeight/v.videoWidth);cv.width=w;cv.height=h;cx.drawImage(v,0,0,w,h);
-   const c=jsQR(cx.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});
-   if(c&&c.data){const p=parseUpi(c.data);if(p){useMerchant(p);return}scMsg('That is not a UPI payment QR. Try the merchant’s QR.')}}
-  scT=setTimeout(tick,120)};tick()}
-function useMerchant(p){mch=p;scan=false;man=false;scanStop();msg='';draw()}
-function scanAfterRender(){const v=$('scv');if(v&&scan&&!scStream)scanStart(v);else if(!v&&scStream)scanStop()}
-function modalsHtml(){return locked?pinModal():scan?scanModal():rd!==null?agrModal():''}
+function modalsHtml(){return locked?pinModal():rd!==null?agrModal():''}
 
 window.ACT2={
- readopen(d){rd=+d.id;agrRead=false},readclose(){rd=null;mLoan=null;agrRead=false},
+ readopen(d){rd=+d.id;agrRead=false},readclose(){rd=null;agrRead=false},
  async sign_loan(d){if(!agrRead){msg='Read the whole agreement to the end first.';return}
   const l=D.loans.find(x=>x.id===+d.id),txt=agrText(l,U(l.member_id)),h=await sha256hex(txt);
   const {error}=await sb.rpc('sign_loan',{lid:l.id,txt,h});
   if(error){msg=error.message;return}
   msg='Signed. The owner will send the payout.';mk='s';rd=null;agrRead=false;await load()},
- scanopen(){scan=true;man=false;rd=null},scanclose(){scan=false;man=false},scanman(){man=!man},
- mmanual(){const u=($('mupi').value||'').trim(),n=($('mnm').value||'').trim();if(!UPIRE.test(u)){scMsg('Enter a valid UPI ID, for example shop@okhdfcbank.');msg='';return}
-  useMerchant({upi:u,name:(n||u).slice(0,80),amt:0,fixed:false})},
- merch_cancel(){mch=null},
- merch_read(){const a=P('mamt');if(!(a>0)){msg='Enter the amount to pay the merchant.';return}
-  if(a<D.set.min_loan){msg='Minimum amount is '+fm(D.set.min_loan)+'.';return}
-  const f=fee(a);if(a+f>me.current_limit){msg='This needs '+fm(a+f)+' of credit, above your limit of '+fm(me.current_limit)+'.';return}
-  mch.amt=a;mLoan={principal:a+f,disbursal_fee:f,loan_type:'merchant_qr',merchant_name:mch.name,merchant_upi:mch.upi};rd='m';agrRead=false},
- async merch_sign(){if(!agrRead){msg='Read the whole agreement to the end first.';return}
-  const txt=agrText(mLoan,me),h=await sha256hex(txt),bill=mLoan.principal-mLoan.disbursal_fee;
-  const {error}=await sb.rpc('request_and_sign_merchant_loan',{bill,m_upi:mch.upi,m_name:mch.name,txt,h});
-  if(error){msg=error.message;rd=null;mLoan=null;agrRead=false;return}
-  msg='Signed. The owner will review and pay the merchant.';mk='s';rd=null;mLoan=null;mch=null;agrRead=false;await load()},
  pinui(){showPin=!showPin},
  async pinsave(){const p=$('pin').value;if(!/^\d{6,8}$/.test(p)){msg='PIN must be 6 to 8 digits.';return}
   const s=b64(crypto.getRandomValues(new Uint8Array(16)));localStorage.setItem(pk(),JSON.stringify({s,i:PIN_IT,n:p.length,h:await hp(p,s,PIN_IT)}));msg='PIN saved.';mk='s';showPin=false;bump()},
