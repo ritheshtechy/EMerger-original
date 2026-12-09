@@ -93,7 +93,7 @@ window.ACT2={
  async pinsave(){const p=$('pin').value;if(!/^\d{6,8}$/.test(p)){msg='PIN must be 6 to 8 digits.';return}
   const s=b64(crypto.getRandomValues(new Uint8Array(16)));localStorage.setItem(pk(),JSON.stringify({s,i:PIN_IT,h:await hp(p,s,PIN_IT)}));msg='PIN saved.';showPin=false;bump()},
  async pinoff(){if(!confirmRemove){confirmRemove=true;msg='Press Remove PIN again to confirm.';return}confirmRemove=false;localStorage.removeItem(pk());showPin=false;msg='PIN removed.'},
- async unlock(){if(await checkPin($('pin').value)){locked=false;fails=0;msg='';bump()}else{fails++;msg='Wrong PIN ('+fails+'/5).';if(fails>=5){fails=0;locked=false;await sb.auth.signOut()}}}};
+ async unlock(){if(await checkPin($('pin').value)){locked=false;fails=0;msg='';bump()}else{fails++;msg='Wrong PIN ('+fails+'/5).';if(fails>=5){fails=0;locked=false;await pushUnsubscribe();await sb.auth.signOut()}}}};
 let confirmRemove=false;
 
 // UPI hand-off: opens the user's UPI app with payee and exact amount filled in
@@ -122,8 +122,9 @@ const NCAT={loan:['Loan updates','Ready to sign, queued, rejected, payout sent, 
 const NLBL={loan:'Loan',repayment:'Repayment',reminder:'Reminder',alert:'Alert',account:'Account',action:'To do',general:'Info'};
 let showNt=false,ntAll=false;
 const DEV_KEY='emerger-dev-notif',TOAST_KEY='emerger-toast-off';
+const devKey=()=>DEV_KEY+':'+(me&&me.id);
 const nOn=k=>!(me&&me.notif_prefs&&me.notif_prefs[k]===false);
-const devOn=()=>{try{return localStorage.getItem(DEV_KEY)==='1'&&'Notification' in window&&Notification.permission==='granted'}catch(e){return false}};
+const devOn=()=>{try{return localStorage.getItem(devKey())==='1'&&'Notification' in window&&Notification.permission==='granted'}catch(e){return false}};
 const toastOn=()=>{try{return localStorage.getItem(TOAST_KEY)!=='1'}catch(e){return true}};
 const unreadN=()=>D&&D.nt?D.nt.filter(n=>!n.read_at).length:0;
 function ntBadge(){const b=$('bell'),c=$('bn');if(!b)return;const u=me&&me.mobile&&D?unreadN():0;
@@ -133,14 +134,24 @@ const ntTime=s=>new Date(s).toLocaleString('en-IN',{day:'numeric',month:'short',
 function ntPanel(){const L=D&&D.nt||[],shown=ntAll?L:L.slice(0,12),u=unreadN();
  const rows=shown.map(n=>'<div class="row" style="align-items:flex-start;flex-wrap:nowrap;border-bottom:1px solid var(--ln);padding:6px 0;margin:0"><span aria-hidden="true" style="flex:none;width:8px;height:8px;border-radius:50%;margin-top:8px;background:'+(n.read_at?'transparent':'var(--ac)')+'"></span><div style="flex:1;min-width:0"><b>'+esc(n.title)+'</b> <span class="tag'+(n.category==='alert'?' r':'')+'">'+esc(NLBL[n.category]||'Info')+'</span><div>'+esc(n.body)+'</div><span class="mu">'+ntTime(n.created_at)+'</span></div>'+(n.read_at?'':'<button type="button" class="g" data-a="nread" data-id="'+n.id+'">Mark read</button>')+'</div>').join('')||'<p class="mu">No notifications yet.</p>';
  const sup='Notification' in window,perm=sup?Notification.permission:'unsupported';
- const devTxt=devOn()?'On for this device':perm==='denied'?'Blocked in your browser or phone settings':sup?'Off':'Not supported by this browser';
+ const devTxt=devOn()?(pushOK()?'On for this device, including when the app is closed':'On while the app is open (closed-app alerts are not set up yet)'):perm==='denied'?'Blocked in your browser or phone settings':sup?'Off':'Not supported by this browser';
  const sw=(on,a,k)=>'<button type="button" class="'+(on?'':'g')+'" data-a="'+a+'"'+(k?' data-k="'+k+'"':'')+' aria-pressed="'+on+'">'+(on?'On':'Off')+'</button>';
  const keys=me.role==='owner'?['action']:['loan','repayment','reminder','account'];
  const cats=keys.map(k=>'<div class="row"><span style="flex:1;min-width:200px"><b>'+NCAT[k][0]+'</b><br><span class="mu">'+NCAT[k][1]+'</span></span>'+sw(nOn(k),'nprefs',k)+'</div>').join('');
  return'<div class="card" id="ntp"><div class="row"><h2 style="margin:0">Notifications'+(u?' <span class="tag">'+u+' new</span>':'')+'</h2><span class="sp"></span>'+(u?'<button type="button" class="g" data-a="nreadall">Mark all read</button>':'')+'<button type="button" class="g" data-a="notifui">Close</button></div>'+rows+(!ntAll&&L.length>12?'<div class="row"><button type="button" class="g" data-a="nmore">Show older</button></div>':'')+
- '<h3>Notification settings</h3><div class="row"><span style="flex:1;min-width:200px"><b>Device alerts</b><br><span class="mu">'+devTxt+'. Shows a phone or computer notification when something new arrives while the app is open or in the background. On iPhone, add the app to your Home Screen first.</span></span>'+sw(devOn(),'ndevice')+'</div>'+
+ '<h3>Notification settings</h3><div class="row"><span style="flex:1;min-width:200px"><b>Device alerts</b><br><span class="mu">'+devTxt+'. Shows a phone or computer notification when something new arrives, even if the app is closed. On iPhone, add the app to your Home Screen first.</span></span>'+sw(devOn(),'ndevice')+'</div>'+
  '<div class="row"><span style="flex:1;min-width:200px"><b>Pop-ups inside the app</b><br><span class="mu">A short banner when something new arrives while you are using the app.</span></span>'+sw(toastOn(),'ntoast')+'</div>'+cats+
- '<p class="mu">Overdue, late-fee and default alerts are always on. Alerts cannot arrive while the app is fully closed.</p><div class="row"><button type="button" class="g" data-a="ntest">Send a test alert</button></div></div>'}
+ '<p class="mu">Overdue, late-fee and default alerts are always on.'+(pushOK()?'':' Closed-app alerts are not set up on this site yet.')+'</p><div class="row"><button type="button" class="g" data-a="ntest">Send a test alert</button></div></div>'}
+// ---- Web push (alerts when the app is closed). Needs CFG.vapid and the send-push Edge Function.
+const pushOK=()=>!!(window.CFG&&CFG.vapid)&&'serviceWorker' in navigator&&'PushManager' in window;
+const b64u=s=>{const r=atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
+async function pushSubscribe(){const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+ if(!sub){try{sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(CFG.vapid)})}
+  catch(e){if(e&&e.name==='InvalidStateError'){const old=await reg.pushManager.getSubscription();if(old)await old.unsubscribe();sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(CFG.vapid)})}else throw e}}
+ const j=sub.toJSON(),{error}=await sb.rpc('save_push_sub',{ep:j.endpoint,p:j.keys.p256dh,a:j.keys.auth,ua:navigator.userAgent.slice(0,200)});
+ if(error)throw new Error(error.message);return sub}
+async function pushUnsubscribe(){try{if(!('serviceWorker' in navigator))return;const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
+ if(sub){await sb.rpc('delete_push_sub',{ep:sub.endpoint});await sub.unsubscribe()}}catch(e){}}
 async function devNotify(n){const o={body:n.body,icon:'icon-192.png',badge:'icon-192.png',tag:'emerger-'+n.id};
  try{const r=await navigator.serviceWorker.ready;await r.showNotification(n.title,o)}catch(e){try{new Notification(n.title,o)}catch(_){}}}
 function ntToast(n){let e=$('ntoast');
@@ -150,7 +161,7 @@ function ntToast(n){let e=$('ntoast');
  e.innerHTML='<b>'+esc(n.title)+'</b><div>'+esc(n.body)+'</div>';clearTimeout(e._t);e._t=setTimeout(()=>e.remove(),6000)}
 function ntShow(n,force){const hid=document.hidden;if((hid||force)&&devOn())devNotify(n);if(!hid&&toastOn())ntToast(n)}
 // Called after every data load: alert for notifications that arrived since the last one seen on this device.
-function ntCheck(){if(!me||!D)return;const k='emerger-nt-seen:'+me.id;let raw=null;try{raw=localStorage.getItem(k)}catch(e){}
+function ntCheck(){if(!me||!D)return;if(!window.__ps&&devOn()&&pushOK()){window.__ps=1;pushSubscribe().catch(()=>{})}const k='emerger-nt-seen:'+me.id;let raw=null;try{raw=localStorage.getItem(k)}catch(e){}
  const max=D.nt.reduce((m,n)=>Math.max(m,n.id),0);
  if(raw===null){try{localStorage.setItem(k,max)}catch(e){}return}
  const seen=+raw;if(max<=seen)return;try{localStorage.setItem(k,max)}catch(e){}
@@ -160,10 +171,13 @@ Object.assign(window.ACT2,{
  async nread(d){const {error}=await sb.rpc('mark_notifications_read',{ids:[+d.id]});if(error)msg=error.message;else await load()},
  async nreadall(){const {error}=await sb.rpc('mark_notifications_read',{});if(error)msg=error.message;else await load()},
  async nprefs(d){const cur={...(me.notif_prefs||{})};cur[d.k]=cur[d.k]===false;const {error}=await sb.rpc('set_notif_prefs',{p:cur});if(error){msg=error.message;return}me.notif_prefs=cur},
- async ndevice(){if(devOn()){try{localStorage.setItem(DEV_KEY,'0')}catch(e){}msg='Device alerts turned off.';return}
+ async ndevice(){if(devOn()){try{localStorage.setItem(devKey(),'0')}catch(e){}await pushUnsubscribe();msg='Device alerts turned off.';return}
   if(!('Notification' in window)){msg='This browser does not support device notifications.';return}
   let p=Notification.permission;if(p==='default')p=await Notification.requestPermission();
-  if(p==='granted'){try{localStorage.setItem(DEV_KEY,'1')}catch(e){}msg='Device alerts turned on.';devNotify({id:'on',title:'Emerger Loan',body:'Device alerts are on.'})}
+  if(p==='granted'){try{localStorage.setItem(devKey(),'1')}catch(e){}
+   if(pushOK()){try{await pushSubscribe();msg='Device alerts turned on. You will get them even when the app is closed.'}catch(e){msg='Alerts are on while the app is open, but closed-app alerts could not be set up: '+e.message}}
+   else msg='Device alerts turned on while the app is open. Closed-app alerts are not set up on this site yet.';
+   devNotify({id:'on',title:'Emerger Loan',body:'Device alerts are on.'})}
   else msg='Notifications are blocked. Allow them for this site in your browser or phone settings, then try again.'},
  ntoast(){try{localStorage.setItem(TOAST_KEY,toastOn()?'1':'0')}catch(e){}},
  ntest(){ntShow({id:'t'+Date.now(),title:'Test alert',body:'This is how alerts look on this device.'},true)}});
