@@ -99,7 +99,7 @@ class World:
           + coalesce((select sum(fee+late_fee_paid) from repayments where status='confirmed'),0)
           - coalesce((select sum(amount) from ledger_entries where entry_type='revenue_to_pool' and account='pool'),0)""")
         if exp != q('select rev_bal()'): bad.append(f"revenue ledger mismatch {q('select rev_bal()')} vs {exp}")
-        n = q("select count(*) from loans where disbursal_fee<>round(principal*500/10000.0)")
+        n = q("select count(*) from loans where disbursal_fee<0 or disbursal_fee>principal or (disbursal_fee<>round(principal*500/10000.0) and not exists(select 1 from audit_log where action='update_setting'))")
         if n: bad.append(f'{n} loan(s) with wrong processing fee')
         return bad
 
@@ -444,6 +444,22 @@ def _(w):
     w.setup(2); a = w.call('m0', 'request_loan', 50000); b = w.call('m1', 'request_loan', 50000)
     w.call('owner', 'set_status', w.users['m0'][0], 'suspended'); w.call('owner', 'owner_cash', 'topup', 50000)
     assert w.status(a) == 'queued' and w.status(b) == 'awaiting_signature'
+
+@sc('owner changes a rule; audit logged; new loans use it')
+def _(w):
+    w.setup(1, 10**6); w.call('owner', 'update_setting', 'fee_rate_bps', 300)
+    assert w.one("select value from settings where key='fee_rate_bps'") == 300 and w.one("select count(*) from audit_log where action='update_setting'") == 1
+    lid = w.full_loan('m0', 100000); assert w.one('select disbursal_fee from loans where id=%s', lid) == 3000
+    w.call('owner', 'update_setting', 'fee_rate_bps', 500)
+@sc('member cannot change rules; unknown key refused')
+def _(w):
+    w.setup(1); expect_err(w, 'Owner only', 'm0', 'update_setting', 'fee_rate_bps', 0)
+    expect_err(w, 'Unknown setting', 'owner', 'update_setting', 'owner_email', 1)
+@sc('out-of-range rule values refused')
+def _(w):
+    w.setup(0)
+    for k, v, e in [('fee_rate_bps', 5000, 'more than 20%'), ('auto_approve_pct', 101, '100%'), ('term_days', 0, '1 and 365'), ('min_loan', -1, '0 or more')]:
+        expect_err(w, e, 'owner', 'update_setting', k, v)
 
 # -------- randomized whole-system runs; fill up to 100 simulations
 def fuzz(seed):

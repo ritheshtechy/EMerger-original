@@ -3,7 +3,7 @@
 const { chromium } = require('playwright'); const http = require('http'), fs = require('fs'), path = require('path');
 const ROOT = require('path').join(__dirname, '..', 'app');
 const srv = http.createServer((q, r) => { const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/^\/$/, '/index.html'));
-  fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); r.end(); return } r.writeHead(200, { 'content-type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); r.end(b) }) }).listen(8765);
+  fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); r.end(); return } r.writeHead(200, { 'content-type': ({ js: 'text/javascript', html: 'text/html', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' })[f.split('.').pop()] || 'application/octet-stream' }); r.end(b) }) }).listen(8765);
 
 const FAKE = (fx) => `window.supabase={createClient(){const FX=${JSON.stringify(fx)};
  const res=d=>Promise.resolve({data:d,error:null});
@@ -34,33 +34,66 @@ const cases = [['signed out', { uid: null }], ['new google user (join screen)', 
   ['legacy profile without mobile', { uid: 'm4', nomob: true }], ['owner', { uid: 'o' }], ...members.map(m => ['member in ' + m.id + ' / ' + loans[+m.id.slice(1)].status, { uid: m.id }]),
   ['owner with empty data', { uid: 'o', empty: true }], ['member, no loans at all', { uid: 'm4', empty: true }]];
 
+const AXE = process.env.AXE || '';  // path to axe.min.js (npm i axe-core) to run accessibility checks
+const SHOTS = process.env.SHOTS || '';  // folder for screenshots of every screen at 390px
+const axeSeen = {};
 (async () => {
   const br = await chromium.launch(); let total = 0, bad = 0;
-  for (const vp of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) for (const [name, c] of cases) {
+  for (const vp of [{ width: 360, height: 640 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1280, height: 800 }]) for (const [name, c] of cases) {
     const t = JSON.parse(JSON.stringify(base)); if (c.nomob) t.profiles.find(p => p.id === c.uid).mobile = null;
     if (c.empty) { for (const k of ['loans', 'repayments', 'late_fees', 'notifications', 'ledger_entries', 'audit_log', 'invites']) t[k] = []; t.profiles = t.profiles.filter(p => p.id === c.uid || p.role === 'owner') }
     if (c.uid === 'new') t.profiles = t.profiles.filter(p => p.id !== 'new');
-    const pg = await br.newPage({ viewport: vp }); const errs = [];
+    const pg = await br.newPage({ viewport: vp, deviceScaleFactor: 1, reducedMotion: 'reduce' }); const errs = [];
     pg.on('pageerror', e => errs.push('pageerror: ' + e.message)); pg.on('console', m => { if (m.type() === 'error' && !/favicon|sw\.js|404/.test(m.text())) errs.push('console: ' + m.text()) });
     pg.on('dialog', dl => { errs.push('XSS dialog fired: ' + dl.message()); dl.dismiss() });
     await pg.route('**/vendor/supabase.js', r => r.fulfill({ contentType: 'text/javascript', body: FAKE({ uid: c.uid, tables: t, rpc: { ...rpc, is_owner_email: !!c.ownerMail } }) }));
+    await pg.route('upi://**', r => r.abort()).catch(() => {});
     await pg.goto('http://localhost:8765/'); await pg.waitForTimeout(400);
-    // visit every tab, open the bell drawer, type into amount inputs
+    const check = async (label) => {
+      if (await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) errs.push('horizontal overflow on ' + label);
+      if (AXE && vp.width === 390) { await pg.addScriptTag({ path: AXE }).catch(() => {});
+        const v = await pg.evaluate(async () => (await axe.run(document, { resultTypes: ['violations'] })).violations.filter(x => ['serious', 'critical'].includes(x.impact)).map(x => x.id + ': ' + x.nodes.length + ' (' + x.nodes[0].target.join(' ') + ')'));
+        if(process.env.AXEDETAIL){const det=await pg.evaluate(async()=>(await axe.run(document,{runOnly:['color-contrast']})).violations.flatMap(x=>x.nodes.map(n=>n.target.join(' ')+' :: '+(n.any[0]&&n.any[0].message||'').slice(0,90))));det.forEach(x=>console.log('   CC '+name+'/'+label+' '+x))}
+        v.forEach(x => { const k = x.split(':')[0]; (axeSeen[k] = axeSeen[k] || []).push(name + ' / ' + label + ' — ' + x) }) }
+      if (SHOTS && vp.width === 390) await pg.screenshot({ path: `${SHOTS}/${(name + '-' + label).replace(/\W+/g, '_')}.png`, fullPage: true });
+    };
     const tabs = await pg.$$eval('[data-t]', a => [...new Set(a.map(x => x.dataset.t))]);
-    for (const tb of tabs) { await pg.click(`[data-t="${tb}"]`).catch(e => errs.push('click ' + tb + ': ' + e.message.split('\n')[0])); await pg.waitForTimeout(120);
-      for (const id of ['amt', 'ra']) if (await pg.$('#' + id + ':visible')) { await pg.fill('#' + id, '123.45'); await pg.fill('#' + id, '-5'); await pg.fill('#' + id, 'abc').catch(() => {}); await pg.fill('#' + id, '') }
-      for (const sel of ['[data-lf="pool"]', '[data-lf="all"]', '[data-chip]']) if (await pg.$(sel)) await pg.click(sel).catch(() => {});
+    if (!tabs.length) await check('screen');
+    for (const tb of tabs) { await pg.click(`#nav [data-t="${tb}"]`).catch(e => errs.push('click ' + tb + ': ' + e.message.split('\n')[0])); await pg.waitForTimeout(120);
+      for (const id of ['amt', 'ra']) if (await pg.$('#' + id + ':visible')) { await pg.fill('#' + id, '123.45'); await pg.fill('#' + id, '-5'); await pg.fill('#' + id, '') }
+      for (const sel of ['[data-lf="pool"]', '[data-lf="all"]', '[data-chip]', '[data-mf="overdue"]', '[data-mf="all"]', '[data-hf="closed"]', '[data-hf="all"]']) if (await pg.$(sel + ':visible')) await pg.click(sel + ':visible').catch(() => {});
+      await check(tb);
     }
-    if (c.uid === 'm11') { await pg.click('[data-t="home"]'); const btn = await pg.$('[data-a="payupi"]'); if (!btn) errs.push('no pay button for late-fee-only loan');
-      else { await pg.evaluate(() => { window.__nav = []; }); await pg.route('upi://**', r => r.abort()).catch(() => {}); await btn.click().catch(() => {}); await pg.waitForTimeout(200);
-        const t = await pg.textContent('#app'); if (!/Pay ₹4\.00/.test(t)) errs.push('late-fee-only pay step not shown: ' + (await pg.textContent('#banner-zone'))) } }
-    if (await pg.$('#bell:visible')) { await pg.click('#bell'); await pg.waitForTimeout(100) }
-    const overflow = await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
-    if (overflow) errs.push('horizontal overflow at ' + vp.width + 'px');
+    // member: late-fee-only payment
+    if (c.uid === 'm11') { await pg.click('#nav [data-t="loan"]'); const btn = await pg.$('[data-a="payupi"]'); if (!btn) errs.push('no pay button for late-fee-only loan');
+      else { await btn.click().catch(() => {}); await pg.waitForTimeout(200); const tx = await pg.textContent('#app'); if (!/Pay ₹4(?!\d)/.test(tx)) errs.push('late-fee-only pay step not shown');
+        if (!(await pg.$eval('[data-a="submit_repayment"]', b => b.disabled))) errs.push('submit enabled without UTR');
+        await pg.fill('#utr', '123456789012'); if (await pg.$eval('[data-a="submit_repayment"]', b => b.disabled)) errs.push('submit still disabled with 12-digit UTR') } }
+    // member: agreement reader unlocks signing only at the end
+    if (c.uid === 'm2') { await pg.click('#nav [data-t="home"]'); await pg.click('[data-a="readopen"]'); await pg.waitForTimeout(150);
+      if (!(await pg.$('#modal-agreement'))) errs.push('agreement reader did not open');
+      else { if (!(await pg.$eval('#signb', b => b.disabled))) errs.push('sign enabled before reading');
+        await pg.$eval('#agr', e => { e.scrollTop = e.scrollHeight; e.dispatchEvent(new Event('scroll')) }); await pg.waitForTimeout(100);
+        if (await pg.$eval('#signb', b => b.disabled)) errs.push('sign still disabled at the end'); await check('agreement'); await pg.keyboard.press('Escape') } }
+    // member with no loan: request -> review sheet
+    if (c.uid === 'm4' && c.empty) { await pg.click('#nav [data-t="home"]'); await pg.fill('#amt', '600'); await pg.click('[data-a="request_loan"]'); await pg.waitForTimeout(100);
+      if (!(await pg.$('#modal-cf'))) errs.push('request review sheet missing'); else { await check('request-sheet'); await pg.keyboard.press('Escape'); await pg.waitForTimeout(50); if (await pg.$('#modal-cf')) errs.push('Escape did not close sheet') } }
+    // owner: guard rails
+    if (c.uid === 'o' && !c.empty) { await pg.click('#nav [data-t="inbox"]');
+      const mp = '[data-a="mark_paid"][data-id="4"]'; if (!(await pg.$eval(mp, b => b.disabled))) errs.push('mark paid enabled without UTR');
+      await pg.fill('#u4', '1234 5678 9012'); if (!(await pg.$eval(mp, b => b.disabled))) errs.push('mark paid enabled without checkbox');
+      await pg.check('#k4'); if (await pg.$eval(mp, b => b.disabled)) errs.push('mark paid still disabled'); await pg.click(mp); await pg.waitForTimeout(80);
+      if (!(await pg.$('#modal-cf'))) errs.push('mark paid sheet missing'); else { await check('markpaid-sheet'); await pg.click('#modal-cf [data-x]') }
+      const cr = '[data-a="confirm_repayment"][data-id="2"]'; if (!(await pg.$eval(cr, b => b.disabled))) errs.push('confirm enabled before ticks');
+      for (const k of ['ca2', 'cs2', 'cu2']) await pg.check('#' + k); if (await pg.$eval(cr, b => b.disabled)) errs.push('confirm still disabled after ticks');
+      await pg.click('#nav [data-t="settings"]'); await pg.fill('#s_fee_rate_bps', '6'); await pg.click('[data-a="saverules"]'); await pg.waitForTimeout(80);
+      const sh = await pg.$('#modal-cf'); if (!sh || !/5% → 6%/.test(await sh.textContent())) errs.push('settings diff sheet missing or wrong'); else { await check('settings-diff'); await pg.keyboard.press('Escape') } }
+    if (await pg.$('#bell:visible')) { await pg.click('#bell'); await pg.waitForTimeout(100); await check('notifications'); await pg.keyboard.press('Escape') }
     total++; if (errs.length) bad++;
     console.log((errs.length ? 'FAIL ' : 'PASS ') + vp.width + 'px  ' + name + (errs.length ? '\n   ' + [...new Set(errs)].join('\n   ') : ''));
-    if (vp.width === 390 && ['owner', 'member in m2 / awaiting_signature', 'member in m11 / overdue'].includes(name)) await pg.screenshot({ path: `${__dirname}/shot-${name.replace(/\W+/g, '_')}.png`, fullPage: true });
     await pg.close();
   }
-  console.log(`\nUI cases: ${total}, with errors: ${bad}`); await br.close(); srv.close();
+  console.log(`\nUI cases: ${total}, with errors: ${bad}`);
+  if (AXE) { const k = Object.keys(axeSeen); console.log('axe serious/critical rules failing: ' + (k.length ? '' : 'none')); k.forEach(r => console.log('  ' + r + ' x' + axeSeen[r].length + '\n    e.g. ' + axeSeen[r][0])) }
+  await br.close(); srv.close();
 })();
