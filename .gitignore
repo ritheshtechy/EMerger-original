@@ -1,0 +1,3 @@
+tests/results*.json
+tests/shot-*.png
+__pycache__/
