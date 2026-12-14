@@ -7,10 +7,10 @@ const srv = http.createServer((q, r) => { const f = path.join(ROOT, decodeURICom
 
 const FAKE = (fx) => `window.supabase={createClient(){const FX=${JSON.stringify(fx)};
  const res=d=>Promise.resolve({data:d,error:null});
- const qb=t=>{let rows=(FX.tables[t]||[]).slice(),single=false;const b={select(){return b},eq(k,v){rows=rows.filter(r=>r[k]===v);return b},order(){return b},limit(n){rows=rows.slice(0,n);return b},range(){return b},
+ const qb=t=>{let rows=(FX.tables[t]||[]).slice(),single=false;const b={select(){return b},gte(k,v){rows=rows.filter(r=>r[k]>=v);return b},eq(k,v){rows=rows.filter(r=>r[k]===v);return b},order(){return b},limit(n){rows=rows.slice(0,n);return b},range(){return b},
    maybeSingle(){single=true;return b},then(ok,no){return res(single?(rows[0]||null):rows).then(ok,no)}};return b};
  return{auth:{onAuthStateChange(){},getSession:()=>res({session:FX.uid?{}:null}),getUser:()=>res({user:FX.uid?{id:FX.uid}:null}),signOut:()=>res(null),signInWithOAuth:()=>res(null)},
-  from:qb,rpc:(n)=>res(FX.rpc[n]===undefined?null:FX.rpc[n]),channel(){const c={on(){return c},subscribe(){return c}};return c}}}}`;
+  from:qb,rpc:(n,a)=>{(window.__rpc=window.__rpc||[]).push([n,a]);return res(FX.rpc[n]===undefined?null:FX.rpc[n])},channel(){const c={on(){return c},subscribe(){return c}};return c}}}}`;
 
 const d = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const owner = { id: 'o', full_name: 'Owner <b>X</b>', role: 'owner', status: 'active', current_limit: 0, upi_id: 'o@upi', mobile: '9000000000' };
@@ -28,7 +28,20 @@ const base = { profiles: [owner, ...members], loans, repayments: reps, late_fees
 members.push({ ...members[4], id: 'm11', full_name: 'Late fee only', mobile: '9100000011' });
 loans.push({ ...loans[5], id: 12, member_id: 'm11' }); reps.push({ id: 3, loan_id: 12, member_id: 'm11', principal_paid: 100000, fee: 0, late_fee_paid: 0, total_paid: 100000, utr: 'U3', status: 'confirmed', created_at: d(-1) });
 lf.push({ loan_id: 12, fee_date: d(-1), outstanding_principal: 100000, amount: 400 }); base.profiles.push(members[11]);
-const rpc = { owner_info: { name: 'Owner', upi_id: 'o@upi' }, fund_summary: { pool: 900000, free: 700000, revenue: 5000, ceiling: 100000, outstanding: 300000, fees: 5000, late_fees: 0 }, is_owner_email: false };
+// Emerger Bond: m4 has an active bond with interest and a withdrawal on the way, m3 must pay for a bond, m5's payment waits for the owner
+base.settings.push(...Object.entries({ bonds_enabled: 1, bond_rate_bps: 1200, bond_early_fee_bps: 100, bond_min: 10000 }).map(([key, value]) => ({ key, value })));
+const bondTxt = 'BOND AGREEMENT. '.repeat(30);
+base.bonds = [
+  { id: 1, member_id: 'm4', principal: 500000, balance: 400000, tenure_months: 6, rate_bps: 1200, early_fee_bps: 100, status: 'active', start_date: d(-40), maturity_date: d(140), signed_at: d(-41), signed_name: 'M4', agreement_text: bondTxt, agreement_hash: 'ab'.repeat(32), pay_utr: '111122223333', created_at: d(-41) },
+  { id: 2, member_id: 'm3', principal: 20000, balance: 0, tenure_months: 3, rate_bps: 1200, early_fee_bps: 100, status: 'awaiting_payment', pay_rejected: true, signed_at: d(0), agreement_text: bondTxt, created_at: d(0) },
+  { id: 3, member_id: 'm5', principal: 100000, balance: 0, tenure_months: 12, rate_bps: 1200, early_fee_bps: 100, status: 'awaiting_confirmation', pay_utr: '999988887777', pay_submitted_at: d(0), signed_at: d(0), agreement_text: bondTxt, created_at: d(0) },
+  { id: 4, member_id: 'm4', principal: 30000, balance: 0, tenure_months: 3, rate_bps: 1200, early_fee_bps: 100, status: 'closed', closed_reason: 'matured', created_at: d(-120) }];
+base.bond_payouts = [
+  { id: 1, bond_id: 1, member_id: 'm4', kind: 'interest', period: '2026-11', gross: 4932, fee: 0, net: 4932, status: 'paid', utr: '123123123123', paid_at: d(-10), created_at: d(-12) },
+  { id: 2, bond_id: 1, member_id: 'm4', kind: 'withdrawal', gross: 100000, fee: 1000, net: 99000, status: 'due', created_at: d(0) },
+  { id: 3, bond_id: 1, member_id: 'm4', kind: 'interest', period: '2026-12', gross: 3945, fee: 0, net: 3945, status: 'due', created_at: d(0) }];
+base.bond_accruals = [{ bond_id: 1, d: d(-1), amount: 131.506849 }, { bond_id: 1, d: d(0), amount: 131.506849 }];
+const rpc = { owner_info: { name: 'Owner', upi_id: 'o@upi' }, fund_summary: { pool: 900000, free: 700000, revenue: 5000, ceiling: 100000, outstanding: 300000, fees: 5000, late_fees: 0, bonds: 400000, bond_due: 102945, bond_interest_paid: 4932 }, is_owner_email: false };
 
 const cases = [['signed out', { uid: null }], ['new google user (join screen)', { uid: 'new' }], ['owner email, not claimed', { uid: 'new', ownerMail: true }],
   ['legacy profile without mobile', { uid: 'm4', nomob: true }], ['owner', { uid: 'o' }], ...members.map(m => ['member in ' + m.id + ' / ' + loans[+m.id.slice(1)].status, { uid: m.id }]),
@@ -41,7 +54,7 @@ const axeSeen = {};
   const br = await chromium.launch(); let total = 0, bad = 0;
   for (const vp of [{ width: 360, height: 640 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1280, height: 800 }]) for (const [name, c] of cases) {
     const t = JSON.parse(JSON.stringify(base)); if (c.nomob) t.profiles.find(p => p.id === c.uid).mobile = null;
-    if (c.empty) { for (const k of ['loans', 'repayments', 'late_fees', 'notifications', 'ledger_entries', 'audit_log', 'invites']) t[k] = []; t.profiles = t.profiles.filter(p => p.id === c.uid || p.role === 'owner') }
+    if (c.empty) { for (const k of ['loans', 'repayments', 'late_fees', 'notifications', 'ledger_entries', 'audit_log', 'invites', 'bonds', 'bond_payouts', 'bond_accruals']) t[k] = []; t.profiles = t.profiles.filter(p => p.id === c.uid || p.role === 'owner') }
     if (c.uid === 'new') t.profiles = t.profiles.filter(p => p.id !== 'new');
     const pg = await br.newPage({ viewport: vp, deviceScaleFactor: 1, reducedMotion: 'reduce' }); const errs = [];
     pg.on('pageerror', e => errs.push('pageerror: ' + e.message)); pg.on('console', m => { if (m.type() === 'error' && !/favicon|sw\.js|404/.test(m.text())) errs.push('console: ' + m.text()) });
@@ -60,7 +73,7 @@ const axeSeen = {};
     const tabs = await pg.$$eval('[data-t]', a => [...new Set(a.map(x => x.dataset.t))]);
     if (!tabs.length) await check('screen');
     for (const tb of tabs) { await pg.click(`#nav [data-t="${tb}"]`).catch(e => errs.push('click ' + tb + ': ' + e.message.split('\n')[0])); await pg.waitForTimeout(120);
-      for (const id of ['amt', 'ra']) if (await pg.$('#' + id + ':visible')) { await pg.fill('#' + id, '123.45'); await pg.fill('#' + id, '-5'); await pg.fill('#' + id, '') }
+      for (const id of ['amt', 'ra', 'bamt', 'bw1']) if (await pg.$('#' + id + ':visible')) { await pg.fill('#' + id, '123.45'); await pg.fill('#' + id, '-5'); await pg.fill('#' + id, '') }
       for (const sel of ['[data-lf="pool"]', '[data-lf="all"]', '[data-chip]', '[data-mf="overdue"]', '[data-mf="all"]', '[data-hf="closed"]', '[data-hf="all"]']) if (await pg.$(sel + ':visible')) await pg.click(sel + ':visible').catch(() => {});
       await check(tb);
     }
@@ -88,6 +101,36 @@ const axeSeen = {};
       for (const k of ['ca2', 'cs2', 'cu2']) await pg.check('#' + k); if (await pg.$eval(cr, b => b.disabled)) errs.push('confirm still disabled after ticks');
       await pg.click('#nav [data-t="settings"]'); await pg.fill('#s_fee_rate_bps', '6'); await pg.click('[data-a="saverules"]'); await pg.waitForTimeout(80);
       const sh = await pg.$('#modal-cf'); if (!sh || !/5% → 6%/.test(await sh.textContent())) errs.push('settings diff sheet missing or wrong'); else { await check('settings-diff'); await pg.keyboard.press('Escape') } }
+    // bonds: new bond -> agreement (signing locked until read) -> invest_bond called with a SHA-256 fingerprint
+    if (c.uid === 'm7') { await pg.click('#nav [data-t="bonds"]'); await pg.fill('#bamt', '1000'); await pg.click('[data-bt="12"]');
+      const box = await pg.textContent('#app'); if (!/₹10 /.test(box.replace(/\s+/g, ' ')) && !box.includes('₹10')) errs.push('bond monthly interest preview wrong');
+      if (!box.includes('₹120')) errs.push('bond 12-month interest preview wrong (expected ₹120)');
+      await pg.click('[data-a="bondread"]'); await pg.waitForTimeout(150);
+      if (!(await pg.$('#modal-agreement'))) errs.push('bond agreement did not open');
+      else { if (!(await pg.$eval('#signb', b => b.disabled))) errs.push('bond sign enabled before reading');
+        if (!/12 months/.test(await pg.textContent('#modal-agreement'))) errs.push('bond agreement does not show the tenure');
+        await pg.$eval('#agr', e => { e.scrollTop = e.scrollHeight; e.dispatchEvent(new Event('scroll')) }); await pg.waitForTimeout(100);
+        if (await pg.$eval('#signb', b => b.disabled)) errs.push('bond sign still disabled at the end'); await check('bond-agreement');
+        await pg.click('#signb'); await pg.waitForTimeout(300);
+        const call = (await pg.evaluate(() => window.__rpc || [])).find(x => x[0] === 'invest_bond');
+        if (!call || call[1].amt !== 100000 || call[1].months !== 12 || !/^[0-9a-f]{64}$/.test(call[1].h)) errs.push('invest_bond not called correctly: ' + JSON.stringify(call && { ...call[1], txt: undefined })) } }
+    // bonds: pay with UTR (submit locked until 12 digits)
+    if (c.uid === 'm3') { await pg.click('#nav [data-t="bonds"]', { timeout: 3000 }).catch(e => errs.push('no Bonds tab: ' + e.message.split('\n')[0])); const sb = '[data-a="submit_bond_payment"][data-id="2"]';
+      if (!(await pg.$(sb))) errs.push('bond pay step missing'); else { if (!(await pg.$eval(sb, b => b.disabled))) errs.push('bond submit enabled without UTR');
+        await pg.fill('#bu2', '123456789012'); if (await pg.$eval(sb, b => b.disabled)) errs.push('bond submit still disabled'); } }
+    // bonds: early withdrawal sheet shows the 1% fee on the amount withdrawn
+    if (c.uid === 'm4' && !c.empty && !c.nomob) { await pg.click('#nav [data-t="bonds"]'); await pg.click('summary:has-text("Withdraw early")'); await pg.fill('#bw1', '1000');
+      await pg.click('[data-a="withdraw_bond"][data-id="1"]'); await pg.waitForTimeout(100); const sh = await pg.$('#modal-cf');
+      if (!sh || !/− ₹10(?!\d)/.test(await sh.textContent()) || !/₹990/.test(await sh.textContent())) errs.push('withdraw sheet missing or fee wrong'); else { await check('bond-withdraw'); await pg.keyboard.press('Escape') }
+      await pg.fill('#bw1', '3950'); await pg.click('[data-a="withdraw_bond"][data-id="1"]'); await pg.waitForTimeout(80); if (await pg.$('#modal-cf')) errs.push('withdraw leaving less than ₹100 was allowed') }
+    // owner: bond confirm needs 3 ticks; bond payout needs UTR + tick
+    if (c.uid === 'o' && !c.empty) { await pg.click('#nav [data-t="inbox"]'); const cb = '[data-a="confirm_bond_payment"][data-id="3"]';
+      if (!(await pg.$(cb))) errs.push('bond confirm card missing'); else { if (!(await pg.$eval(cb, b => b.disabled))) errs.push('bond confirm enabled before ticks');
+        for (const k of ['bca3', 'bcs3', 'bcu3']) await pg.check('#' + k); if (await pg.$eval(cb, b => b.disabled)) errs.push('bond confirm still disabled') }
+      const mp = '[data-a="mark_bond_payout_paid"][data-id="2"]';
+      if (!(await pg.$(mp))) errs.push('bond payout card missing'); else { if (!(await pg.$eval(mp, b => b.disabled))) errs.push('bond payout enabled without UTR');
+        await pg.fill('#pu2', '123456789012'); await pg.check('#pk2'); if (await pg.$eval(mp, b => b.disabled)) errs.push('bond payout still disabled');
+        await pg.click(mp); await pg.waitForTimeout(80); const sh = await pg.$('#modal-cf'); if (!sh || !/₹990/.test(await sh.textContent())) errs.push('bond payout sheet wrong'); else { await check('bond-payout-sheet'); await pg.click('#modal-cf [data-x]') } } }
     if (await pg.$('#bell:visible')) { await pg.click('#bell'); await pg.waitForTimeout(100); await check('notifications'); await pg.keyboard.press('Escape') }
     total++; if (errs.length) bad++;
     console.log((errs.length ? 'FAIL ' : 'PASS ') + vp.width + 'px  ' + name + (errs.length ? '\n   ' + [...new Set(errs)].join('\n   ') : ''));

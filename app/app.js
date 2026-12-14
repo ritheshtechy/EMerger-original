@@ -26,8 +26,8 @@ const autoMax=()=>Math.floor(me.current_limit*D.set.auto_approve_pct/100);
 const upiTail=u=>{u=String(u||'');const i=u.indexOf('@');return i<0?u:'…'+u.slice(i)};
 const maskMob=m=>m?'••••••'+String(m).slice(-4):'–';
 const upi=(pa,pn,a,n)=>'upi://pay?pa='+encodeURIComponent(pa).replace('%40','@')+'&pn='+encodeURIComponent(pn)+(a?'&am='+(a/100).toFixed(2):'')+'&cu=INR&tn='+encodeURIComponent((n||'Emerger Loan').slice(0,40));
-const MT=[['home','Home','home'],['loan','Loan','file'],['history','History','history'],['profile','Profile','user']],OT=[['inbox','Inbox','inbox'],['members','Members','users'],['pool','Pool','wallet'],['reports','Reports','chart'],['settings','More','gear']];
-const TITLE={home:'Home',loan:'Your loan',history:'History',profile:'Profile',inbox:'Inbox',members:'Members',pool:'Pool',reports:'Reports',settings:'More'};
+const MT=[['home','Home','home'],['loan','Loan','file'],['bonds','Bonds','trend'],['history','History','history'],['profile','Profile','user']],OT=[['inbox','Inbox','inbox'],['members','Members','users'],['pool','Pool','wallet'],['reports','Reports','chart'],['settings','More','gear']];
+const TITLE={home:'Home',loan:'Your loan',bonds:'Emerger Bond',history:'History',profile:'Profile',inbox:'Inbox',members:'Members',pool:'Pool',reports:'Reports',settings:'More'};
 
 async function boot(){
  if(!window.CFG||CFG.url.includes('YOUR-PROJECT')){$('app').innerHTML='<div class="note bad">Open <code>app/config.js</code> and paste your Supabase URL and anon key.</div>';return}
@@ -54,12 +54,15 @@ async function load(){
   const [le,au,iv,fs]=await Promise.all([sb.from('ledger_entries').select('*').order('id',{ascending:false}).limit(30),sb.from('audit_log').select('*').order('id',{ascending:false}).limit(30),q('invites','created_at'),sb.rpc('fund_summary')]);
   D.led=le.data||[];D.au=au.data||[];D.iv=iv.data||[];D.fs=fs.data;
  }
+ const m1=new Date(ist()+'T00:00:00');m1.setDate(1);const mFirst=m1.toLocaleDateString('en-CA');
+ const [bo,bp,ba]=await Promise.all([q('bonds','id'),q('bond_payouts','id'),sb.from('bond_accruals').select('bond_id,d,amount').gte('d',mFirst)]);
+ D.bonds=bo.data||[];D.bpay=bp.data||[];D.bacc=ba.data||[];
  D.owner=(await sb.rpc('owner_info')).data||{};
  const mm=D.pr.find(p=>p.id===me.id);if(mm)me=mm;
  if(!busy)draw();
 }
 // 30 s polling fallback when the realtime socket is down
-setInterval(()=>{if(me&&D&&!document.hidden&&navigator.onLine&&!busy&&!cf&&!drawer&&rd===null)load()},30000);
+setInterval(()=>{if(me&&D&&!document.hidden&&navigator.onLine&&!busy&&!cf&&!drawer&&rd===null&&!brd)load()},30000);
 
 const utrOf=id=>($(id)&&$(id).value||'').replace(/\s+/g,'');
 const ARGS={
@@ -152,8 +155,8 @@ document.addEventListener('click',async e=>{
  }catch(err){msg='Network problem. Please try again. Nothing was changed.';mk='e';srv=false}
  finally{busy=false;b.disabled=false}
  fresh=mk==='s'||!msg;draw()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(cf||drawer||feesSheet||rd!==null))closeSheets()});
-function closeSheets(){const had=cf||feesSheet||rd!==null;cf=null;feesSheet=false;if(rd!==null){rd=null;agrRead=false}if(drawer){drawer=false;draw();return}if(had)renderModals()}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(cf||drawer||feesSheet||rd!==null||brd))closeSheets()});
+function closeSheets(){const had=cf||feesSheet||rd!==null||brd;cf=null;feesSheet=false;if(rd!==null||brd){rd=null;brd=null;agrRead=false}if(drawer){drawer=false;draw();return}if(had)renderModals()}
 document.addEventListener('input',e=>{const i=e.target.id;if(i==='amt')prev();else if(i==='ra')prevR();else if(i==='msq'){mq=e.target.value;draw()}gate()});
 document.addEventListener('change',gate);
 document.addEventListener('focusout',e=>{if(VAL[e.target.id]&&$('h_'+e.target.id))vfield(e.target.id)});
@@ -199,7 +202,7 @@ function joinView(){const ow=isOwnerMail;
   '<button class="blk mt" data-a="'+(ow?'claim':'join')+'">'+(ow?'Create owner account':'Join the circle')+'</button><button class="txt blk" data-a="logout">Use another Google account</button>',2)}
 
 // ---- member
-function memberView(){return tab==='history'?memberHistory():tab==='profile'?memberProfile():tab==='loan'?memberLoan():memberHome()}
+function memberView(){return tab==='bonds'?memberBonds():tab==='history'?memberHistory():tab==='profile'?memberProfile():tab==='loan'?memberLoan():memberHome()}
 const myLive=()=>D.loans.find(x=>x.member_id===me.id&&LIVE.includes(x.status));
 function cashForm(){const m=me,ap=autoMax(),mn=D.set.min_loan,ch=[[mn,fm(mn)]];if(ap>mn&&ap<m.current_limit)ch.push([ap,fm(ap)]);if(m.current_limit>mn)ch.push([m.current_limit,'Max '+fm(m.current_limit)]);
  return'<div class="card"><h2>Request a loan</h2><label class="f mt0 cn" for="amt">How much?</label><div class="amt"><span>₹</span><input id="amt" type="number" inputmode="decimal" placeholder="0" min="0" aria-describedby="pvh"></div><div class="amtline"></div><p class="help cn" id="pvh">Limit '+fm(m.current_limit)+' · Min '+fm(mn)+'</p>'+
@@ -272,7 +275,7 @@ const feesHtml=()=>{const S=D&&D.set&&D.set.fee_rate_bps?D.set:{fee_rate_bps:500
 
 // ---- owner
 function ownerView(){return({inbox:ownerInbox,pool:ownerPool,members:ownerMembers,reports:ownerReports,settings:ownerSettings})[tab||'inbox']()}
-const inboxN=()=>D.loans.filter(l=>['pending_owner_approval','awaiting_payout'].includes(l.status)).length+D.reps.filter(r=>r.status==='pending').length;
+const inboxN=()=>D.loans.filter(l=>['pending_owner_approval','awaiting_payout'].includes(l.status)).length+D.reps.filter(r=>r.status==='pending').length+bondInboxN();
 const overdueAmt=()=>D.loans.filter(l=>['overdue','defaulted'].includes(l.status)).reduce((s,l)=>s+outP(l),0);
 const dhd=(tag,cls,m,sub)=>'<div class="hd">'+av(m.full_name)+'<div class="bd"><b>'+esc(m.full_name)+'</b><span class="mu sm">'+sub+'</span></div><span class="chip '+cls+'">'+tag+'</span></div>';
 function approveCard(l){const m=U(l.member_id),fr=(D.fs||{}).free||0;
@@ -294,11 +297,12 @@ function confirmCard(r){const m=U(r.member_id),i=r.id;
   '<p class="mu sm mt">Check in your bank or UPI app</p><label class="ckr"><input type="checkbox" id="ca'+i+'"><span>Amount '+fm(r.total_paid)+' received</span></label><label class="ckr"><input type="checkbox" id="cs'+i+'"><span>Sender is '+esc(m.full_name)+'</span></label><label class="ckr"><input type="checkbox" id="cu'+i+'"><span>UTR matches</span></label>'+
   '<div class="two"><button class="sec2" data-a="reject_repayment" data-cf="1" data-id="'+i+'">Reject UTR</button><button data-a="confirm_repayment" data-cf="1" data-id="'+i+'" data-need="ca'+i+',cs'+i+',cu'+i+'" disabled>Confirm</button></div></div>'}
 function ownerInbox(){
- const old=(a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at),ls=s=>D.loans.filter(l=>l.status===s).sort(old),fs=D.fs||{},cs=ls('awaiting_payout'),ap=ls('pending_owner_approval'),rp=D.reps.filter(r=>r.status==='pending').sort(old),sg=ls('awaiting_signature'),n=cs.length+ap.length+rp.length,od=overdueAmt();
+ const old=(a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at),ls=s=>D.loans.filter(l=>l.status===s).sort(old),fs=D.fs||{},cs=ls('awaiting_payout'),ap=ls('pending_owner_approval'),rp=D.reps.filter(r=>r.status==='pending').sort(old),sg=ls('awaiting_signature'),n=cs.length+ap.length+rp.length+bondInboxN(),od=overdueAmt();
  let o='<div class="tiles mt"><div class="tile"><span>Free pool</span><b>'+fm(fs.free||0)+'</b></div><div class="tile"><span>Lent out</span><b>'+fm(fs.outstanding||0)+'</b></div><button class="tile tbtn'+(od?' bad':'')+'" data-t="members" data-mf="overdue"><span>Overdue</span><b>'+fm(od)+'</b></button></div>';
  if(!n)o+='<div class="card">'+empty('All caught up. Nothing is waiting for you.','inbox','<button class="sec2 mt" data-t="members">Invite a member</button>')+'</div>';
  if(ap.length)o+=sec('Needs approval','<span class="chip in">'+ap.length+'</span>')+ap.map(approveCard).join('');
  if(cs.length)o+=sec('Awaiting payout','<span class="chip wa">'+cs.length+'</span>')+cs.map(payRow).join('');
+ o+=bondInbox();
  if(rp.length)o+=sec('Repayments to confirm','<span class="chip ok">'+rp.length+'</span>')+rp.map(confirmCard).join('');
  if(sg.length)o+=sec('Waiting for members to sign')+'<div class="card">'+sg.map(l=>'<div class="tx">'+av(U(l.member_id).full_name,'sm')+'<div class="bd"><b>'+esc(U(l.member_id).full_name)+'</b><span class="mu sm">'+fm(l.principal)+' · approved, not signed yet</span></div><button class="txt sm" data-a="reject_loan" data-cf="1" data-id="'+l.id+'">Cancel</button></div>').join('')+'</div>';
  const q=ls('queued').sort((a,b)=>a.queue_position-b.queue_position);
@@ -318,12 +322,12 @@ function ownerMembers(){const ms=D.pr.filter(m=>m.role==='member'),act=(D.iv||[]
    '<details><summary>Manage</summary><label class="f mt0" for="lm'+m.id+'">New limit (₹)</label><div class="row nw mt0"><input id="lm'+m.id+'" type="number" inputmode="decimal" placeholder="'+m.current_limit/100+'"><button class="sec2" data-a="set_limit" data-cf="1" data-id="'+m.id+'">Change</button></div>'+
    '<div class="row">'+(m.status==='active'?'<button class="ghost cp" data-a="set_status" data-cf="1" data-v="suspended" data-id="'+m.id+'">Suspend</button><button class="ghost cp" data-a="set_status" data-cf="1" data-v="blocked" data-id="'+m.id+'">Block</button>':'<button class="sec2 cp" data-a="set_status" data-cf="1" data-v="active" data-id="'+m.id+'">Reinstate</button>'+(m.status!=='blocked'?'<button class="ghost cp" data-a="set_status" data-cf="1" data-v="blocked" data-id="'+m.id+'">Block</button>':''))+'<button class="ghost cp" data-pdf="statement" data-id="'+m.id+'">'+ic('download',16)+'Statement</button></div><p class="help">UPI ID <span class="mono">'+esc(m.upi_id)+'</span> · Mobile <span class="mono">'+esc(m.mobile||'–')+'</span></p></details></div>'}).join('')||'<div class="card">'+empty(ms.length?'No members match.':'Invite your first member to get started.','users')+'</div>';
  return o}
-const LT={disbursal:'Loan payout',disbursal_fee:'Processing fee',repayment_principal:'Repayment',repayment_fee:'Repayment fee',late_fee:'Late fee',topup:'Top up',withdrawal:'Withdrawal',revenue_to_pool:'Revenue to pool'};
+const LT={disbursal:'Loan payout',disbursal_fee:'Processing fee',repayment_principal:'Repayment',repayment_fee:'Repayment fee',late_fee:'Late fee',topup:'Top up',withdrawal:'Withdrawal',revenue_to_pool:'Revenue to pool',bond_in:'Bond money in',bond_out:'Bond paid back',bond_interest:'Bond interest',bond_fee:'Bond early fee'};
 function ownerPool(){const fs=D.fs||{},L=D.led.filter(x=>lfilt==='all'||x.account===lfilt),lent=fs.outstanding||0,free=Math.max(0,fs.free||0),res=Math.max(0,(fs.pool||0)-(fs.free||0)),tot=lent+(fs.pool||0),pc=v=>tot?v*100/tot:0;
  return'<section class="hero"><div class="lb"><span>Total pool</span><span class="gl">Revenue '+fm(fs.revenue||0)+'</span></div>'+heroBig(tot)+'<div class="stack" role="img" aria-label="Lent '+fm(lent)+', reserved '+fm(res)+', free '+fm(free)+'"><i class="a" style="width:'+pc(lent)+'%"></i><i class="b" style="width:'+pc(res)+'%"></i></div><div class="ft"><span>Lent '+fm(lent)+'</span>'+(res?'<span>Reserved '+fm(res)+'</span>':'')+'<span>Free '+fm(free)+'</span></div></section>'+
   '<div class="tiles"><div class="tile"><span>Revenue</span><b>'+fm(fs.revenue||0)+'</b></div><div class="tile'+(overdueAmt()?' bad':'')+'"><span>At risk</span><b>'+fm(overdueAmt())+'</b></div><div class="tile"><span>Members</span><b>'+D.pr.filter(m=>m.role==='member').length+'</b></div></div>'+
   '<div class="card"><h2>Move money</h2><label class="f mt0 cn" for="pa">Amount</label><div class="amt"><span>₹</span><input id="pa" type="number" inputmode="decimal" placeholder="0"></div><div class="amtline"></div><div class="two"><button data-a="owner_cash" data-cf="1" data-k="topup">'+ic('plus',18)+'Top up</button><button class="sec2" data-a="owner_cash" data-cf="1" data-k="withdrawal">'+ic('minus',18)+'Withdraw</button></div><button class="ghost blk mt" data-a="owner_cash" data-cf="1" data-k="revenue_to_pool">'+ic('refresh',18)+'Revenue to pool</button><p class="help cn">These update your records only. The app cannot move real money.</p></div>'+
-  sec('Ledger','<span class="chip">'+ic('lock',13)+'Insert-only</span>')+'<div class="seg">'+[['all','All'],['pool','Pool'],['revenue','Revenue']].map(([k,t])=>'<button data-lf="'+k+'" class="'+(lfilt===k?'on':'')+'" aria-pressed="'+(lfilt===k)+'">'+t+'</button>').join('')+'</div><div class="card">'+
+  bondPool()+sec('Ledger','<span class="chip">'+ic('lock',13)+'Insert-only</span>')+'<div class="seg">'+[['all','All'],['pool','Pool'],['revenue','Revenue']].map(([k,t])=>'<button data-lf="'+k+'" class="'+(lfilt===k?'on':'')+'" aria-pressed="'+(lfilt===k)+'">'+t+'</button>').join('')+'</div><div class="card">'+
   (L.map(x=>'<div class="tx">'+ibb(x.amount>=0?'down':'up',(x.amount>=0?'ok':'bad'))+'<div class="bd"><b>'+esc(LT[x.entry_type]||x.entry_type)+(x.member_id?' · '+esc(first(U(x.member_id).full_name)):'')+'</b><span class="mu sm">'+esc(x.account)+(x.loan_id?' · loan #'+x.loan_id:'')+' · '+fd(x.created_at)+'</span></div><div class="rt"><b class="'+(x.amount>=0?'pos':'neg')+'">'+(x.amount>=0?'In ':'Out ')+fm(Math.abs(x.amount))+'</b></div></div>').join('')||empty('No entries yet.','wallet'))+
   '<p class="help cn">Entries cannot be edited or deleted. Showing the latest 30.</p><div class="two"><button class="ghost" data-a="ledgerpdf">'+ic('download',18)+'Ledger PDF</button><button class="ghost" data-a="exportcsv">'+ic('download',18)+'CSV</button></div></div>'}
 function ownerReports(){const fs=D.fs||{},op=D.loans.filter(l=>OPEN.includes(l.status)),cl=D.loans.filter(l=>l.status==='closed'),dis=D.loans.filter(l=>l.disbursed_at),tot=(fs.pool||0)+(fs.outstanding||0),
@@ -336,7 +340,7 @@ function ownerReports(){const fs=D.fs||{},op=D.loans.filter(l=>OPEN.includes(l.s
   '<details class="mt"><summary>Show as table</summary><table><tr><th>Bucket</th><th class="n">Loans</th><th class="n">Amount</th></tr>'+B.map(b=>'<tr><td>'+b[0]+'</td><td class="n">'+b[2]+'</td><td class="n">'+fm(b[1])+'</td></tr>').join('')+'</table></details></div>'+
   sec('Member record')+'<div class="card"><div class="sc" tabindex="0" role="region" aria-label="Member record table"><table><tr><th>Member</th><th class="n">On time</th><th class="n">Limit</th><th class="n">Overdue</th></tr>'+D.pr.filter(m=>m.role==='member').map(m=>{const c=D.loans.filter(l=>l.member_id===m.id&&l.status==='closed'),ot=c.filter(l=>l.closed_on_time).length,o2=lateL.filter(l=>l.member_id===m.id).reduce((s,l)=>s+outP(l),0);return'<tr><td>'+esc(m.full_name)+'</td><td class="n">'+(c.length?ot+'/'+c.length:'–')+'</td><td class="n">'+fm(m.current_limit)+'</td><td class="n'+(o2?' neg':'')+'">'+fm(o2)+'</td></tr>'}).join('')+'</table></div></div>'+
   sec('At risk')+'<div class="card">'+(lateL.map(l=>'<div class="tx">'+ibb('alert','bad')+'<div class="bd"><b>'+esc(U(l.member_id).full_name)+'</b><span class="mu sm">'+fm(outP(l))+' unpaid · '+Math.max(0,-dd(l.due_date))+' days late · late fees '+fm(lfDue(l))+'</span></div>'+tg(l)+'</div>').join('')||empty('No overdue loans.','inbox'))+'</div>'}
-const AUD=a=>{const x=a.details||{},id=esc(a.target_id);return({approve_loan:'You approved loan #'+id,reject_loan:'You declined or cancelled loan #'+id,mark_paid:'You marked loan #'+id+' as paid'+(x.utr?' (UTR '+esc(x.utr)+')':''),confirm_repayment:'You confirmed repayment #'+id,reject_repayment:'You rejected repayment #'+id,set_limit:'You changed a limit'+(x.old!=null?' '+fm(x.old)+' → '+fm(x.new):''),set_status:'You set '+esc((D.pr.find(p=>p.id===a.target_id)||{}).full_name||'a member')+' to '+esc(x.status||''),topup:'You topped up the pool by '+fm(x.amount),withdrawal:'You withdrew '+fm(x.amount),revenue_to_pool:'You moved '+fm(x.amount)+' of revenue to the pool',update_setting:'You changed '+esc(x.key||'a rule')})[a.action]||esc(a.action)+' '+esc(a.target_table||'')+' '+id};
+const AUD=a=>{const x=a.details||{},id=esc(a.target_id);return({approve_loan:'You approved loan #'+id,reject_loan:'You declined or cancelled loan #'+id,mark_paid:'You marked loan #'+id+' as paid'+(x.utr?' (UTR '+esc(x.utr)+')':''),confirm_repayment:'You confirmed repayment #'+id,reject_repayment:'You rejected repayment #'+id,set_limit:'You changed a limit'+(x.old!=null?' '+fm(x.old)+' → '+fm(x.new):''),set_status:'You set '+esc((D.pr.find(p=>p.id===a.target_id)||{}).full_name||'a member')+' to '+esc(x.status||''),topup:'You topped up the pool by '+fm(x.amount),withdrawal:'You withdrew '+fm(x.amount),revenue_to_pool:'You moved '+fm(x.amount)+' of revenue to the pool',update_setting:'You changed '+esc(x.key||'a rule'),confirm_bond_payment:'You confirmed bond #'+id+' ('+fm(x.amount)+')',reject_bond_payment:'You rejected the payment for bond #'+id,mark_bond_payout_paid:'You paid '+fm(x.amount)+' bond '+esc(x.kind||'')+(x.utr?' (UTR '+esc(x.utr)+')':'')})[a.action]||esc(a.action)+' '+esc(a.target_table||'')+' '+id};
 function ownerSettings(){
  return sec('Rules')+settingsView()+sec('Housekeeping')+'<div class="card"><button class="lrow" data-a="daily_job" data-cf="1">'+ibb('bolt','in')+'<span>Run daily job now<br><small class="mu">Runs by itself at midnight IST</small></span></button><button class="lrow" data-a="exportcsv">'+ibb('download','gr')+'<span>Download CSV backup</span></button><div class="note bad">Backups contain personal data. Keep them private.</div></div>'+
   sec('Audit log')+'<div class="card">'+(D.au.map(a=>'<details class="hist"><summary>'+ibb('shield','gr')+'<div class="bd"><b>'+AUD(a)+'</b><span class="mu sm">'+fdt(a.created_at)+'</span></div></summary><pre class="mono sm raw">'+esc(JSON.stringify({action:a.action,target:a.target_table+' '+a.target_id,details:a.details}))+'</pre></details>').join('')||empty('Nothing yet.'))+'</div>'+
@@ -385,4 +389,5 @@ function draw(){
  const nv=navHtml();$('nav').innerHTML=nv;document.body.classList.toggle('nonav',!nv);
  renderModals();
  if($('agr')){$('agr').scrollTop=sp;agrCheck()}}
-boot();
+// start once every script (extras.js, bonds.js) has loaded
+if(document.readyState==='loading')addEventListener('DOMContentLoaded',boot);else setTimeout(boot,0);
