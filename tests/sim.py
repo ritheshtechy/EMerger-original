@@ -1,4 +1,4 @@
-"""Simulations (106 scenarios + 14 random runs) against the real Emerger SQL (schema_v1 + migrations) on local Postgres.
+"""Simulations (113 scenarios + 14 random runs) against the real Emerger SQL (schema_v1 + migrations) on local Postgres.
 Each simulation gets a fresh database cloned from a template. Calls run as role `authenticated`
 with auth.uid()/email faked through GUCs, so RLS and owner checks behave like Supabase."""
 import os, psycopg2, uuid, random, threading, hashlib, sys, traceback, json
@@ -94,29 +94,29 @@ class World:
         exp = q("""select coalesce((select sum(amount) from ledger_entries where entry_type in('topup','withdrawal') or (entry_type='revenue_to_pool' and account='pool')),0)
           - coalesce((select sum(principal) from loans where disbursed_at is not null),0)
           + coalesce((select sum(principal_paid) from repayments where status='confirmed'),0)
-          + coalesce((select sum(principal) from bonds where confirmed_at is not null),0)
-          - coalesce((select sum(gross) from bond_payouts where status='paid' and kind in('withdrawal','maturity')),0)
-          + coalesce((select sum(amount) from ledger_entries where account='pool' and entry_type='bond_interest'),0)""")
+          + coalesce((select sum(principal) from funds where confirmed_at is not null),0)
+          - coalesce((select sum(gross) from fund_payouts where status='paid' and kind in('withdrawal','maturity')),0)
+          + coalesce((select sum(amount) from ledger_entries where account='pool' and entry_type='fund_interest'),0)""")
         if exp != q('select pool_bal()'): bad.append(f"pool ledger mismatch {q('select pool_bal()')} vs {exp}")
         exp = q("""select coalesce((select sum(disbursal_fee) from loans where disbursed_at is not null),0)
           + coalesce((select sum(fee+late_fee_paid) from repayments where status='confirmed'),0)
           - coalesce((select sum(amount) from ledger_entries where entry_type='revenue_to_pool' and account='pool'),0)
-          + coalesce((select sum(fee) from bond_payouts where status='paid'),0)
-          + coalesce((select sum(amount) from ledger_entries where account='revenue' and entry_type='bond_interest'),0)""")
+          + coalesce((select sum(fee) from fund_payouts where status='paid'),0)
+          + coalesce((select sum(amount) from ledger_entries where account='revenue' and entry_type='fund_interest'),0)""")
         if exp != q('select rev_bal()'): bad.append(f"revenue ledger mismatch {q('select rev_bal()')} vs {exp}")
         n = q("select count(*) from loans where disbursal_fee<0 or disbursal_fee>principal or (disbursal_fee<>round(principal*500/10000.0) and not exists(select 1 from audit_log where action='update_setting'))")
         if n: bad.append(f'{n} loan(s) with wrong processing fee')
-        # bonds: money in = balance + everything paid back; interest never more than earned; cash owed is always covered
-        n = q("""select count(*) from bonds b where confirmed_at is not null and b.principal <> b.balance
-              + coalesce((select sum(gross) from bond_payouts p where p.bond_id=b.id and kind in('withdrawal','maturity')),0)""")
-        if n: bad.append(f'{n} bond(s) whose balance does not add up')
-        n = q("""select count(*) from bonds b where coalesce((select sum(gross) from bond_payouts p where p.bond_id=b.id and kind='interest'),0)
-              > round(coalesce((select sum(amount) from bond_accruals a where a.bond_id=b.id),0))""")
-        if n: bad.append(f'{n} bond(s) paid more interest than earned')
-        n = q("select count(*) from bond_accruals a join bonds b on b.id=a.bond_id where a.amount <> round(a.balance*b.rate_bps/10000.0/365, 6) or a.d < b.start_date or a.d >= b.maturity_date")
+        # funds: money in = balance + everything paid back; interest never more than earned; cash owed is always covered
+        n = q("""select count(*) from funds b where confirmed_at is not null and b.principal <> b.balance
+              + coalesce((select sum(gross) from fund_payouts p where p.fund_id=b.id and kind in('withdrawal','maturity')),0)""")
+        if n: bad.append(f'{n} fund(s) whose balance does not add up')
+        n = q("""select count(*) from funds b where coalesce((select sum(gross) from fund_payouts p where p.fund_id=b.id and kind='interest'),0)
+              > round(coalesce((select sum(amount) from fund_accruals a where a.fund_id=b.id),0))""")
+        if n: bad.append(f'{n} fund(s) paid more interest than earned')
+        n = q("select count(*) from fund_accruals a join funds b on b.id=a.fund_id where a.amount <> round(a.balance*b.rate_bps/10000.0/365, 6) or a.d < b.start_date or a.d >= b.maturity_date")
         if n: bad.append(f'{n} wrong daily interest row(s)')
-        n = q("select count(*) from bond_payouts where net <> gross-fee or (kind<>'withdrawal' and fee<>0) or (kind='withdrawal' and fee<>round(gross*(select early_fee_bps from bonds where id=bond_id)/10000.0))")
-        if n: bad.append(f'{n} bond payout(s) with wrong fee')
+        n = q("select count(*) from fund_payouts where net <> gross-fee or (kind<>'withdrawal' and fee<>0) or (kind='withdrawal' and fee<>round(gross*(select early_fee_bps from funds where id=fund_id)/10000.0))")
+        if n: bad.append(f'{n} fund payout(s) with wrong fee')
         return bad
 
 # ------------------------------------------------------------------ scenarios
@@ -172,7 +172,7 @@ def _(w): w.setup(1, 10**6); expect_err(w, 'permission denied', None, 'request_l
 def _(w):
     w.setup(1, 10**6)
     for fn, a in [('approve_loan', (1,)), ('mark_paid', (1, 'x')), ('owner_cash', ('topup', 100)), ('set_limit', (w.users['m0'][0], 10**9)),
-                  ('set_status', (w.users['m0'][0], 'active')), ('create_invite', ()), ('fund_summary', ()), ('confirm_repayment', (1,)), ('daily_job', ())]:
+                  ('set_status', (w.users['m0'][0], 'active')), ('create_invite', ()), ('pool_summary', ()), ('confirm_repayment', (1,)), ('daily_job', ())]:
         expect_err(w, 'Owner only', 'm0', fn, *a)
 @sc('RLS: member sees only own loans/profile')
 def _(w):
@@ -407,10 +407,10 @@ def _(w):
 def _(w):
     w.setup(1, 10**6); lid = w.full_loan('m0', 50000)
     w.call('m0', 'submit_repayment', lid, 100, "'); drop table loans; --"); assert w.one('select count(*) from loans') == 1
-@sc('fund_summary numbers consistent')
+@sc('pool_summary numbers consistent')
 def _(w):
     w.setup(2, 10**6); a = w.full_loan('m0', 100000); w.repay('m0', a, 40000)
-    fs = w.call('owner', 'fund_summary'); assert fs['pool'] == 10**6 - 60000 and fs['outstanding'] == 60000 and fs['revenue'] == 5000, fs
+    fs = w.call('owner', 'pool_summary'); assert fs['pool'] == 10**6 - 60000 and fs['outstanding'] == 60000 and fs['revenue'] == 5000, fs
 @sc('owner_info exposes only name + UPI')
 def _(w): w.setup(1); assert set(w.call('m0', 'owner_info').keys()) == {'name', 'upi_id'}
 @sc('member can repay while suspended')
@@ -478,128 +478,186 @@ def _(w):
         expect_err(w, e, 'owner', 'update_setting', k, v)
 
 
-# ---------------- Emerger Bond
-BA = 'BOND AGREEMENT. ' + 'The investor lends this amount to the pool for the chosen tenure and earns interest. ' * 5
-def bond_on(w): w.call('owner', 'update_setting', 'bonds_enabled', 1)
-def bond(w, who, amt=100000, months=6, confirm=True):
-    bid = w.call(who, 'invest_bond', amt, months, BA, hashlib.sha256(BA.encode()).hexdigest())
-    if confirm: w.call(who, 'submit_bond_payment', bid, '123412341234'); w.call('owner', 'confirm_bond_payment', bid)
+# ---------------- Emerger Fund
+BA = 'FUND AGREEMENT. ' + 'The investor lends this amount to the pool for the chosen tenure and earns interest. ' * 5
+def fund_on(w): w.call('owner', 'update_setting', 'funds_enabled', 1)
+def fund(w, who, amt=100000, months=6, confirm=True):
+    bid = w.call(who, 'invest_fund', amt, months, BA, hashlib.sha256(BA.encode()).hexdigest())
+    if confirm: w.call(who, 'submit_fund_payment', bid, '123412341234'); w.call('owner', 'confirm_fund_payment', bid)
     return bid
-def bst(w, bid): return w.one('select status from bonds where id=%s', bid)
-@sc('bonds are off until the owner turns them on')
-def _(w): w.setup(1); expect_err(w, 'not open', 'm0', 'invest_bond', 10000, 3, BA, hashlib.sha256(BA.encode()).hexdigest())
-@sc('bond: sign, pay with UTR, owner confirms, money joins the pool')
+def bst(w, bid): return w.one('select status from funds where id=%s', bid)
+@sc('funds are off until the owner turns them on')
+def _(w): w.setup(1); expect_err(w, 'not open', 'm0', 'invest_fund', 10000, 3, BA, hashlib.sha256(BA.encode()).hexdigest())
+@sc('fund: sign, pay with UTR, owner confirms, money joins the pool')
 def _(w):
-    w.setup(1); bond_on(w); bid = bond(w, 'm0', 100000, 6, False); assert bst(w, bid) == 'awaiting_payment'
-    w.call('m0', 'submit_bond_payment', bid, '111122223333'); assert bst(w, bid) == 'awaiting_confirmation'
-    w.call('owner', 'confirm_bond_payment', bid)
-    assert bst(w, bid) == 'active' and w.one('select balance from bonds where id=%s', bid) == 100000 and w.one('select pool_bal()') == 100000
-    assert w.one("select maturity_date=(_today()+interval '6 months')::date from bonds where id=%s", bid)
-@sc('bond: minimum Rs 100, tenure 3/6/9/12 only, agreement must match')
+    w.setup(1); fund_on(w); bid = fund(w, 'm0', 100000, 6, False); assert bst(w, bid) == 'awaiting_payment'
+    w.call('m0', 'submit_fund_payment', bid, '111122223333'); assert bst(w, bid) == 'awaiting_confirmation'
+    w.call('owner', 'confirm_fund_payment', bid)
+    assert bst(w, bid) == 'active' and w.one('select balance from funds where id=%s', bid) == 100000 and w.one('select pool_bal()') == 100000
+    assert w.one("select maturity_date=(_today()+interval '6 months')::date from funds where id=%s", bid)
+@sc('fund: minimum Rs 100, tenure 3/6/9/12 only, agreement must match')
 def _(w):
-    w.setup(1); bond_on(w); h = hashlib.sha256(BA.encode()).hexdigest()
-    expect_err(w, 'Minimum investment', 'm0', 'invest_bond', 9999, 3, BA, h); expect_err(w, '3, 6, 9 or 12', 'm0', 'invest_bond', 10000, 5, BA, h)
-    expect_err(w, 'fingerprint', 'm0', 'invest_bond', 10000, 3, BA, 'ab' * 32); expect_err(w, 'missing', 'm0', 'invest_bond', 10000, 3, 'short', hashlib.sha256(b'short').hexdigest())
-    bond(w, 'm0', 10000, 12)
-@sc('bond: owner and suspended members cannot invest; one unpaid bond at a time')
+    w.setup(1); fund_on(w); h = hashlib.sha256(BA.encode()).hexdigest()
+    expect_err(w, 'Minimum investment', 'm0', 'invest_fund', 9999, 3, BA, h); expect_err(w, '3, 6, 9 or 12', 'm0', 'invest_fund', 10000, 5, BA, h)
+    expect_err(w, 'fingerprint', 'm0', 'invest_fund', 10000, 3, BA, 'ab' * 32); expect_err(w, 'missing', 'm0', 'invest_fund', 10000, 3, 'short', hashlib.sha256(b'short').hexdigest())
+    fund(w, 'm0', 10000, 12)
+@sc('fund: owner and suspended members cannot invest; one unpaid fund at a time')
 def _(w):
-    w.setup(2); bond_on(w); h = hashlib.sha256(BA.encode()).hexdigest()
-    expect_err(w, 'Members only', 'owner', 'invest_bond', 10000, 3, BA, h)
-    w.call('owner', 'set_status', w.users['m1'][0], 'suspended'); expect_err(w, 'suspended', 'm1', 'invest_bond', 10000, 3, BA, h)
-    bond(w, 'm0', 10000, 3, False); expect_err(w, 'Finish paying', 'm0', 'invest_bond', 10000, 3, BA, h)
-@sc('bond: wrong UTR rejected, member sends again; cancel before confirmation')
+    w.setup(2); fund_on(w); h = hashlib.sha256(BA.encode()).hexdigest()
+    expect_err(w, 'Members only', 'owner', 'invest_fund', 10000, 3, BA, h)
+    w.call('owner', 'set_status', w.users['m1'][0], 'suspended'); expect_err(w, 'suspended', 'm1', 'invest_fund', 10000, 3, BA, h)
+    fund(w, 'm0', 10000, 3, False); expect_err(w, 'Finish paying', 'm0', 'invest_fund', 10000, 3, BA, h)
+@sc('fund: wrong UTR rejected, member sends again; cancel before confirmation')
 def _(w):
-    w.setup(1); bond_on(w); bid = bond(w, 'm0', 20000, 3, False); w.call('m0', 'submit_bond_payment', bid, '999')
-    w.call('owner', 'reject_bond_payment', bid); assert bst(w, bid) == 'awaiting_payment' and w.one('select pool_bal()') == 0
-    w.call('m0', 'submit_bond_payment', bid, '123456789012'); w.call('m0', 'cancel_bond', bid); assert bst(w, bid) == 'cancelled'
-    expect_err(w, 'Not awaiting', 'owner', 'confirm_bond_payment', bid)
-@sc('bond: interest every day at 12% a year, paid for each finished month')
+    w.setup(1); fund_on(w); bid = fund(w, 'm0', 20000, 3, False); w.call('m0', 'submit_fund_payment', bid, '999')
+    w.call('owner', 'reject_fund_payment', bid); assert bst(w, bid) == 'awaiting_payment' and w.one('select pool_bal()') == 0
+    w.call('m0', 'submit_fund_payment', bid, '123456789012'); w.call('m0', 'cancel_fund', bid); assert bst(w, bid) == 'cancelled'
+    expect_err(w, 'Not awaiting', 'owner', 'confirm_fund_payment', bid)
+@sc('fund: interest every day at 12% a year, paid for each finished month')
 def _(w):
-    w.setup(1); bond_on(w); bid = bond(w, 'm0', 3650000, 12)          # Rs 36,500 -> Rs 12 a day
+    w.setup(1); fund_on(w); bid = fund(w, 'm0', 3650000, 12)          # Rs 36,500 -> Rs 12 a day
     for d in range(1, 75): w.days = d; w.daily()
-    assert w.one('select count(*) from bond_accruals where bond_id=%s', bid) == 74
-    assert w.one('select bool_and(amount=1200) from bond_accruals where bond_id=%s', bid)
-    for per, amt in w.sql("select period, gross from bond_payouts where bond_id=%s and kind='interest'", bid):
-        assert amt == 1200 * w.one("select count(*) from bond_accruals where bond_id=%s and to_char(d,'YYYY-MM')=%s", bid, per), per
-    assert w.one("select count(*) from bond_payouts where bond_id=%s and kind='interest'", bid) >= 2
-    w.days = 74; w.daily(); assert w.one('select count(*) from bond_accruals where bond_id=%s', bid) == 74   # same day again: nothing added
-@sc('bond: owner pays monthly interest with UTR (from revenue, then pool)')
+    assert w.one('select count(*) from fund_accruals where fund_id=%s', bid) == 74
+    assert w.one('select bool_and(amount=1200) from fund_accruals where fund_id=%s', bid)
+    for per, amt in w.sql("select period, gross from fund_payouts where fund_id=%s and kind='interest'", bid):
+        assert amt == 1200 * w.one("select count(*) from fund_accruals where fund_id=%s and to_char(d,'YYYY-MM')=%s", bid, per), per
+    assert w.one("select count(*) from fund_payouts where fund_id=%s and kind='interest'", bid) >= 2
+    w.days = 74; w.daily(); assert w.one('select count(*) from fund_accruals where fund_id=%s', bid) == 74   # same day again: nothing added
+@sc('fund: owner pays monthly interest with UTR (from revenue, then pool)')
 def _(w):
-    w.setup(1); bond_on(w); bid = bond(w, 'm0', 3650000, 12)
+    w.setup(1); fund_on(w); bid = fund(w, 'm0', 3650000, 12)
     for d in range(1, 50): w.days = d; w.daily()
-    for pid, in w.sql("select id from bond_payouts where status='due'"): w.call('owner', 'mark_bond_payout_paid', pid, '777788889999')
-    assert w.one("select count(*) from bond_payouts where status='due'") == 0
-    expect_err(w, 'Not due', 'owner', 'mark_bond_payout_paid', w.one('select max(id) from bond_payouts'), 'x')
-@sc('bond: early withdrawal of any amount, 1% fee on the amount withdrawn')
+    for pid, in w.sql("select id from fund_payouts where status='due'"): w.call('owner', 'mark_fund_payout_paid', pid, '777788889999')
+    assert w.one("select count(*) from fund_payouts where status='due'") == 0
+    expect_err(w, 'Not due', 'owner', 'mark_fund_payout_paid', w.one('select max(id) from fund_payouts'), 'x')
+@sc('fund: early withdrawal of any amount, 1% fee on the amount withdrawn')
 def _(w):
-    w.setup(1); bond_on(w); bid = bond(w, 'm0', 100000, 6); w.days = 10; w.daily()
-    w.call('m0', 'withdraw_bond', bid, 50000)
-    assert w.sql("select gross, fee, net from bond_payouts where kind='withdrawal'")[0] == (50000, 500, 49500)
-    assert w.one('select balance from bonds where id=%s', bid) == 50000 and bst(w, bid) == 'active'
-    pid = w.one("select id from bond_payouts where kind='withdrawal'"); w.call('owner', 'mark_bond_payout_paid', pid, '123123123123')
+    w.setup(1); fund_on(w); bid = fund(w, 'm0', 100000, 6); w.days = 10; w.daily()
+    w.call('m0', 'withdraw_fund', bid, 50000)
+    assert w.sql("select gross, fee, net from fund_payouts where kind='withdrawal'")[0] == (50000, 500, 49500)
+    assert w.one('select balance from funds where id=%s', bid) == 50000 and bst(w, bid) == 'active'
+    pid = w.one("select id from fund_payouts where kind='withdrawal'"); w.call('owner', 'mark_fund_payout_paid', pid, '123123123123')
     assert w.one('select pool_bal()') == 50000 and w.one('select rev_bal()') == 500
-@sc('bond: withdraw min Rs 100, leave 0 or at least Rs 100, never more than the balance')
+@sc('fund: withdraw min Rs 100, leave 0 or at least Rs 100, never more than the balance')
 def _(w):
-    w.setup(2); bond_on(w); bid = bond(w, 'm0', 20000, 3)
-    expect_err(w, 'between', 'm0', 'withdraw_bond', bid, 9999); expect_err(w, 'between', 'm0', 'withdraw_bond', bid, 20001)
-    expect_err(w, 'Leave at least', 'm0', 'withdraw_bond', bid, 15000); expect_err(w, 'No active bond', 'm1', 'withdraw_bond', bid, 10000)
-    w.call('m0', 'withdraw_bond', bid, 10000); w.call('m0', 'withdraw_bond', bid, 10000)
-    assert bst(w, bid) == 'closed' and w.one('select closed_reason from bonds where id=%s', bid) == 'withdrawn'
-    assert w.one("select sum(fee) from bond_payouts where kind='withdrawal'") == 200
-@sc('bond: matures after the tenure, balance and last interest paid, no fee')
+    w.setup(2); fund_on(w); bid = fund(w, 'm0', 20000, 3)
+    expect_err(w, 'between', 'm0', 'withdraw_fund', bid, 9999); expect_err(w, 'between', 'm0', 'withdraw_fund', bid, 20001)
+    expect_err(w, 'Leave at least', 'm0', 'withdraw_fund', bid, 15000); expect_err(w, 'No active fund', 'm1', 'withdraw_fund', bid, 10000)
+    w.call('m0', 'withdraw_fund', bid, 10000); w.call('m0', 'withdraw_fund', bid, 10000)
+    assert bst(w, bid) == 'closed' and w.one('select closed_reason from funds where id=%s', bid) == 'withdrawn'
+    assert w.one("select sum(fee) from fund_payouts where kind='withdrawal'") == 200
+@sc('fund: matures after the tenure, balance and last interest paid, no fee')
 def _(w):
-    w.setup(1); bond_on(w); bid = bond(w, 'm0', 100000, 3)
+    w.setup(1); fund_on(w); bid = fund(w, 'm0', 100000, 3)
     for d in range(1, 100, 3): w.days = d; w.daily()
-    assert bst(w, bid) == 'closed' and w.one('select closed_reason from bonds where id=%s', bid) == 'matured'
-    assert w.sql("select gross, fee from bond_payouts where kind='maturity'")[0] == (100000, 0)
-    days = w.one('select maturity_date-start_date from bonds where id=%s', bid); paid = w.one("select sum(gross) from bond_payouts where kind='interest'")
+    assert bst(w, bid) == 'closed' and w.one('select closed_reason from funds where id=%s', bid) == 'matured'
+    assert w.sql("select gross, fee from fund_payouts where kind='maturity'")[0] == (100000, 0)
+    days = w.one('select maturity_date-start_date from funds where id=%s', bid); paid = w.one("select sum(gross) from fund_payouts where kind='interest'")
     assert abs(paid - round(100000 * 0.12 * days / 365)) <= 1, (paid, days)
-    # the pool holds only the bond money (no loan income), so the owner tops up to cover the interest
-    expect_err(w, 'Not enough free cash', 'owner', 'mark_bond_payout_paid', w.one("select min(id) from bond_payouts where kind='interest' and status='due'"), '1')
+    # the pool holds only the fund money (no loan income), so the owner tops up to cover the interest
+    expect_err(w, 'Not enough free cash', 'owner', 'mark_fund_payout_paid', w.one("select min(id) from fund_payouts where kind='interest' and status='due'"), '1')
     w.call('owner', 'owner_cash', 'topup', 10000)
-    for pid, in w.sql("select id from bond_payouts where status='due' order by id"): w.call('owner', 'mark_bond_payout_paid', pid, '1')
-    assert w.one("select count(*) from bond_payouts where status='due'") == 0
-@sc("bond: owner cannot withdraw bond holders' money")
+    for pid, in w.sql("select id from fund_payouts where status='due' order by id"): w.call('owner', 'mark_fund_payout_paid', pid, '1')
+    assert w.one("select count(*) from fund_payouts where status='due'") == 0
+@sc("fund: owner cannot withdraw fund holders' money")
 def _(w):
-    w.setup(1); bond_on(w); bond(w, 'm0', 100000, 6)
-    expect_err(w, 'bond holders', 'owner', 'owner_cash', 'withdrawal', 1)
-    w.call('owner', 'owner_cash', 'topup', 50000); expect_err(w, 'bond holders', 'owner', 'owner_cash', 'withdrawal', 50001)
+    w.setup(1); fund_on(w); fund(w, 'm0', 100000, 6)
+    expect_err(w, 'fund holders', 'owner', 'owner_cash', 'withdrawal', 1)
+    w.call('owner', 'owner_cash', 'topup', 50000); expect_err(w, 'fund holders', 'owner', 'owner_cash', 'withdrawal', 50001)
     w.call('owner', 'owner_cash', 'withdrawal', 50000)
-@sc('bond: money owed to a bond holder is kept aside from new loans')
+@sc('fund: money owed to a fund holder is kept aside from new loans')
 def _(w):
-    w.setup(2); bond_on(w); bid = bond(w, 'm0', 100000, 6); w.call('m0', 'withdraw_bond', bid, 100000)
+    w.setup(2); fund_on(w); bid = fund(w, 'm0', 100000, 6); w.call('m0', 'withdraw_fund', bid, 100000)
     assert w.one('select free_pool()') == 0
     lid = w.call('m1', 'request_loan', 50000); assert w.status(lid) == 'queued'
-    pid = w.one("select id from bond_payouts where kind='withdrawal'"); w.call('owner', 'mark_bond_payout_paid', pid, '1')
-@sc('bond money can be lent; rate is fixed when signed')
+    pid = w.one("select id from fund_payouts where kind='withdrawal'"); w.call('owner', 'mark_fund_payout_paid', pid, '1')
+@sc('fund money can be lent; rate is fixed when signed')
 def _(w):
-    w.setup(2); bond_on(w); bid = bond(w, 'm0', 3650000, 12); lid = w.full_loan('m1', 50000); assert w.status(lid) == 'active'
-    w.call('owner', 'update_setting', 'bond_rate_bps', 2400); w.days = 3; w.daily()
-    assert w.one('select bool_and(amount=1200) from bond_accruals where bond_id=%s', bid)
-    expect_err(w, '36%', 'owner', 'update_setting', 'bond_rate_bps', 5000); expect_err(w, '1 to turn', 'owner', 'update_setting', 'bonds_enabled', 2)
-@sc('bond: unpaid bond expires; members see only their own bonds')
+    w.setup(2); fund_on(w); bid = fund(w, 'm0', 3650000, 12); lid = w.full_loan('m1', 50000); assert w.status(lid) == 'active'
+    w.call('owner', 'update_setting', 'fund_rate_bps', 2400); w.days = 3; w.daily()
+    assert w.one('select bool_and(amount=1200) from fund_accruals where fund_id=%s', bid)
+    expect_err(w, '36%', 'owner', 'update_setting', 'fund_rate_bps', 5000); expect_err(w, '1 to turn', 'owner', 'update_setting', 'funds_enabled', 2)
+@sc('fund: unpaid fund expires; members see only their own funds')
 def _(w):
-    w.setup(2); bond_on(w); a = bond(w, 'm0', 10000, 3, False); bond(w, 'm1', 10000, 3)
-    w.sql("update bonds set created_at=now()-interval '8 days' where id=%s", a); w.daily(); assert bst(w, a) == 'expired'
-    assert w.select('m0', 'bonds') == 1 and w.select('m1', 'bond_payouts') == 0 and w.select('owner', 'bonds') == 2
-@sc('bond: member cannot confirm or pay out their own bond')
+    w.setup(2); fund_on(w); a = fund(w, 'm0', 10000, 3, False); fund(w, 'm1', 10000, 3)
+    w.sql("update funds set created_at=now()-interval '8 days' where id=%s", a); w.daily(); assert bst(w, a) == 'expired'
+    assert w.select('m0', 'funds') == 1 and w.select('m1', 'fund_payouts') == 0 and w.select('owner', 'funds') == 2
+@sc('fund: member cannot confirm or pay out their own fund')
 def _(w):
-    w.setup(1); bond_on(w); bid = bond(w, 'm0', 10000, 3, False); w.call('m0', 'submit_bond_payment', bid, '1')
-    expect_err(w, 'Owner only', 'm0', 'confirm_bond_payment', bid); bid2 = bid; w.call('owner', 'confirm_bond_payment', bid2)
-    w.call('m0', 'withdraw_bond', bid, 10000); expect_err(w, 'Owner only', 'm0', 'mark_bond_payout_paid', w.one('select max(id) from bond_payouts'), '1')
-    for fn, a in [('_bond_accrue', ()), ('_bonds_daily', ())]:
+    w.setup(1); fund_on(w); bid = fund(w, 'm0', 10000, 3, False); w.call('m0', 'submit_fund_payment', bid, '1')
+    expect_err(w, 'Owner only', 'm0', 'confirm_fund_payment', bid); bid2 = bid; w.call('owner', 'confirm_fund_payment', bid2)
+    w.call('m0', 'withdraw_fund', bid, 10000); expect_err(w, 'Owner only', 'm0', 'mark_fund_payout_paid', w.one('select max(id) from fund_payouts'), '1')
+    for fn, a in [('_fund_accrue', ()), ('_funds_daily', ())]:
         try: w.call('m0', fn, *a); raise AssertionError(fn + ' callable')
+        except Err: pass
+
+# ---------------- Pay (private UPI spending ledger) and the member Dashboard
+import uuid as _uuid
+def pay(w, who, amt=25000, meth='upi_id', upi='shop@okbank', mob=None, aid=None, at=None):
+    aid = aid or str(_uuid.uuid4())
+    w.call(who, 'pay_start_attempt', aid, meth, 'Shop', upi if meth != 'mobile' else None, mob, amt, 'tea', 'gpay', None, None, at)
+    return aid
+@sc('pay: attempt saved before redirect, then paid + category; only the member can see it')
+def _(w):
+    w.setup(2); a = pay(w, 'm0'); assert w.one('select status from pay_transactions where attempt_id=%s', a) == 'pending'
+    w.call('m0', 'pay_record_result', a, 'paid', '123456789012'); w.call('m0', 'pay_set_category', a, 'Snacks', 'evening tea')
+    assert w.sql('select status, upi_ref, category, note from pay_transactions where attempt_id=%s', a)[0] == ('paid', '123456789012', 'Snacks', 'evening tea')
+    assert w.select('m0', 'pay_transactions') == 1 and w.select('m1', 'pay_transactions') == 0 and w.select('owner', 'pay_transactions') == 0
+@sc('pay: the same attempt saved twice is one record; another member cannot touch it')
+def _(w):
+    w.setup(2); a = pay(w, 'm0'); pay(w, 'm0', aid=a); assert w.one('select count(*) from pay_transactions') == 1
+    expect_err(w, 'Not allowed', 'm1', 'pay_start_attempt', a, 'upi_id', 'X', 'x@ok', None, 100, None, None, None, None, None)
+    expect_err(w, 'not found', 'm1', 'pay_record_result', a, 'paid', '1'); expect_err(w, 'not found', 'm1', 'pay_delete', a)
+@sc('pay: UPI ID, mobile, amount and method are checked')
+def _(w):
+    w.setup(1)
+    for meth, upi, mob, amt, e in [('upi_id', 'nope', None, 100, 'valid UPI ID'), ('qr', '@bank', None, 100, 'valid UPI ID'), ('mobile', None, '5123456789', 100, '10 digit'),
+                                   ('mobile', None, '91234', 100, '10 digit'), ('upi_id', 'a@ok', None, 0, 'Enter an amount'), ('upi_id', 'a@ok', None, -5, 'Enter an amount'), ('cash', 'a@ok', None, 100, 'how to pay')]:
+        expect_err(w, e, 'm0', 'pay_start_attempt', str(_uuid.uuid4()), meth, 'X', upi, mob, amt, None, None, None, None, None)
+    a = pay(w, 'm0', meth='mobile', mob='9876543210'); assert w.sql('select payee_upi, payee_mobile from pay_transactions where attempt_id=%s', a)[0] == (None, '9876543210')
+    expect_err(w, 'Paid, Failed', 'm0', 'pay_record_result', a, 'verified', None)
+@sc('pay never touches the pool, works while suspended; failed and deleted are not counted')
+def _(w):
+    w.setup(1, 10**6); n = w.one('select count(*) from ledger_entries'); w.call('owner', 'set_status', w.users['m0'][0], 'suspended')
+    a = pay(w, 'm0', 10000); b = pay(w, 'm0', 20000); c = pay(w, 'm0', 40000)
+    w.call('m0', 'pay_record_result', a, 'paid', None); w.call('m0', 'pay_record_result', b, 'failed', None); w.call('m0', 'pay_record_result', c, 'paid', None); w.call('m0', 'pay_delete', c)
+    assert w.one('select pool_bal()') == 10**6 and w.one('select count(*) from ledger_entries') == n
+    d = w.call('m0', 'member_dashboard'); assert d['pay']['month_spent'] == 10000 and d['pay']['pending'] == 0, d['pay']
+    assert w.one('select deleted_at is not null from pay_transactions where attempt_id=%s', c)
+@sc('pay: a payment saved offline keeps its time (clamped to the last 30 days, never the future)')
+def _(w):
+    w.setup(1)
+    a = pay(w, 'm0', at=w.one("select now()-interval '2 days'")); b = pay(w, 'm0', at=w.one("select now()+interval '2 days'")); c = pay(w, 'm0', at=w.one("select now()-interval '90 days'"))
+    assert w.one("select created_at between now()-interval '2 days 1 minute' and now()-interval '1 day 23 hours' from pay_transactions where attempt_id=%s", a)
+    assert w.one('select created_at<=now() from pay_transactions where attempt_id=%s', b)
+    assert w.one("select created_at>=now()-interval '30 days 1 minute' from pay_transactions where attempt_id=%s", c)
+@sc("dashboard: one call with the member's own loan, fund, limit and Pay figures")
+def _(w):
+    w.setup(2, 10**7); fund_on(w); lid = w.full_loan('m0', 100000); w.repay('m0', lid, 30000); fund(w, 'm0', 3650000, 6)
+    a = pay(w, 'm0', 12300); w.call('m0', 'pay_record_result', a, 'paid', None); w.call('m0', 'pay_set_category', a, 'Grocery', None)
+    b = pay(w, 'm1', 99900); w.call('m1', 'pay_record_result', b, 'paid', None)
+    d = w.call('m0', 'member_dashboard')
+    assert d['limit'] == 100000 and d['loan']['owed'] == 70000 and d['loan']['status'] == 'active' and d['loans_taken'] == 1
+    assert d['fund']['enabled'] and d['fund']['invested'] == 3650000 and d['fund']['active'] == 1
+    assert d['pay']['month_spent'] == 12300 and d['pay']['top_category'] == 'Grocery' and len(d['pay']['last']) == 1
+    w.days = 3; w.daily(); assert w.call('m0', 'member_dashboard')['fund']['interest_earned'] == 3600
+@sc('dashboard and Pay need a signed-in member')
+def _(w):
+    w.setup(1); expect_err(w, 'permission denied', None, 'member_dashboard'); expect_err(w, 'permission denied', None, 'pay_delete', str(_uuid.uuid4()))
+    w.user('stranger'); expect_err(w, 'Join first', 'stranger', 'member_dashboard'); expect_err(w, 'Join first', 'stranger', 'pay_start_attempt', str(_uuid.uuid4()), 'upi_id', 'X', 'a@ok', None, 100, None, None, None, None, None)
+    for fn in ['_pay_me']:
+        try: w.call('m0', fn); raise AssertionError(fn + ' callable')
         except Err: pass
 
 # -------- randomized whole-system runs; fill up to 100 simulations
 def fuzz(seed):
     def f(w):
-        rnd = random.Random(seed); nm = rnd.randint(2, 8); w.setup(nm, rnd.choice([0, 50000, 300000, 10**6, 10**7])); bond_on(w)
+        rnd = random.Random(seed); nm = rnd.randint(2, 8); w.setup(nm, rnd.choice([0, 50000, 300000, 10**6, 10**7])); fund_on(w)
         log = []
         for step in range(rnd.randint(60, 200)):
             who = f'm{rnd.randrange(nm)}'; uid = w.users[who][0]
             live = w.sql("select id,status from loans where member_id=%s and status not in('closed','rejected','cancelled','expired')", uid)
-            acts = ['req', 'day', 'cash', 'limit', 'status'] + ['own'] * 3 + ['bond'] * 2
+            acts = ['req', 'day', 'cash', 'limit', 'status'] + ['own'] * 3 + ['fund'] * 2
             a = rnd.choice(acts)
             try:
                 if a == 'req' and not live: w.call(who, 'request_loan', rnd.choice([50000, 50001, 75000, 99999, 100000, rnd.randint(40000, 400000)]))
@@ -607,14 +665,14 @@ def fuzz(seed):
                 elif a == 'cash': w.call('owner', 'owner_cash', rnd.choice(['topup', 'withdrawal', 'revenue_to_pool']), rnd.randint(1, 300000))
                 elif a == 'limit': w.call('owner', 'set_limit', uid, rnd.choice([50000, 100000, 300000]))
                 elif a == 'status': w.call('owner', 'set_status', uid, rnd.choice(['active'] * 4 + ['suspended', 'blocked']))
-                elif a == 'bond':
-                    b = w.sql("select id,status,balance from bonds where member_id=%s and status in('awaiting_payment','awaiting_confirmation','active') order by id desc limit 1", uid)
-                    due = w.sql("select id from bond_payouts where status='due' order by id limit 1")
-                    if due and rnd.random() < .5: w.call('owner', 'mark_bond_payout_paid', due[0][0], 'B')
-                    elif not b or (b[0][1] == 'active' and rnd.random() < .3): bond(w, who, rnd.choice([10000, 25000, 100000, rnd.randint(10000, 500000)]), rnd.choice([3, 6, 9, 12]), False)
-                    elif b[0][1] == 'awaiting_payment': w.call(who, rnd.choice(['submit_bond_payment'] * 4 + ['cancel_bond']), *( [b[0][0], 'U'] if rnd.random() < .8 else [b[0][0]] ))
-                    elif b[0][1] == 'awaiting_confirmation': w.call('owner', rnd.choice(['confirm_bond_payment'] * 4 + ['reject_bond_payment']), b[0][0])
-                    else: w.call(who, 'withdraw_bond', b[0][0], rnd.choice([b[0][2], 10000, max(10000, b[0][2] // 2), rnd.randint(1, b[0][2])]))
+                elif a == 'fund':
+                    b = w.sql("select id,status,balance from funds where member_id=%s and status in('awaiting_payment','awaiting_confirmation','active') order by id desc limit 1", uid)
+                    due = w.sql("select id from fund_payouts where status='due' order by id limit 1")
+                    if due and rnd.random() < .5: w.call('owner', 'mark_fund_payout_paid', due[0][0], 'B')
+                    elif not b or (b[0][1] == 'active' and rnd.random() < .3): fund(w, who, rnd.choice([10000, 25000, 100000, rnd.randint(10000, 500000)]), rnd.choice([3, 6, 9, 12]), False)
+                    elif b[0][1] == 'awaiting_payment': w.call(who, rnd.choice(['submit_fund_payment'] * 4 + ['cancel_fund']), *( [b[0][0], 'U'] if rnd.random() < .8 else [b[0][0]] ))
+                    elif b[0][1] == 'awaiting_confirmation': w.call('owner', rnd.choice(['confirm_fund_payment'] * 4 + ['reject_fund_payment']), b[0][0])
+                    else: w.call(who, 'withdraw_fund', b[0][0], rnd.choice([b[0][2], 10000, max(10000, b[0][2] // 2), rnd.randint(1, b[0][2])]))
                 elif a == 'own' and live:
                     lid, st = live[0]
                     if st == 'pending_owner_approval': w.call('owner', rnd.choice(['approve_loan', 'approve_loan', 'reject_loan']), lid)
@@ -633,7 +691,7 @@ def fuzz(seed):
         bad = w.invariants()
         assert not bad, '; '.join(bad)
     return f
-seeds = list(range(1000, 1014))  # 14 random whole-system runs (loans + bonds)
+seeds = list(range(1000, 1014))  # 14 random whole-system runs (loans + funds)
 for sd in seeds: SC.append((f'random full-system run seed={sd}', fuzz(sd)))
 
 if __name__ == '__main__':

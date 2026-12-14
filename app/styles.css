@@ -237,3 +237,25 @@ details.hist:first-child>summary{padding-top:0}details.hist>summary .bd{flex:1;m
 details.hist[open]{padding-bottom:var(--s3)}
 pre.raw{white-space:pre-wrap;margin:0;background:var(--soft);padding:var(--s3);border-radius:var(--r-sm)}
 .lrow small{font-weight:400}
+
+/* ---- EMerger v2: top-bar avatar, tab dots, Dashboard, Pay ---- */
+#pinb .av{width:36px;height:36px;font-size:.8125rem}
+#nav .dot.pip{min-width:10px;width:10px;height:10px;padding:0;top:10px;left:calc(50% + 10px)}
+.dcard{cursor:pointer}.dcard h2{margin:0}
+.dact{margin:calc(-1 * var(--s2)) 0 var(--s4)}
+.big.sm2{font-size:1.75rem}
+.lchart{display:block;margin:var(--s2) 0}
+.paybtns{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s2);margin-bottom:var(--s4)}
+.paybtns button{flex-direction:column;min-height:92px;border-radius:16px;background:var(--brand-l);color:var(--brand-d);font-size:.875rem;gap:6px;padding:12px 6px}
+.paybtns button .ic{width:28px;height:28px}
+.qrv{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:16px;background:#000;margin:var(--s2) 0}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.pfil{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);margin:var(--s2) 0 var(--s3)}
+.pfil select{min-height:44px}
+.chips.pcats,.chips.papps{justify-content:flex-start;margin:var(--s1) 0 var(--s2)}
+.chips button.on{background:var(--brand);color:var(--on-brand)}
+.chips button.sug{box-shadow:inset 0 0 0 2px var(--gold)}
+#modal-pay .sheet{max-height:92vh;overflow-y:auto}
+details.hist .rt{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+@media (prefers-color-scheme:dark){.paybtns button{color:var(--ink)}}
+.card.cn>.av.lg{margin:0 auto}
