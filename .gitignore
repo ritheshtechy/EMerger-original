@@ -1,3 +1,6 @@
-tests/results*.json
-tests/shot-*.png
-__pycache__/
+node_modules/
+client/dist/
+.env
+.env.*
+!.env.example
+*.log

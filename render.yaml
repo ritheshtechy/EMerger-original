@@ -1,0 +1,51 @@
+# Render Blueprint: one web service runs the Express API and serves the built React app.
+# Render > New > Blueprint > pick this repo. Fill the "sync: false" values in the dashboard.
+services:
+  - type: web
+    name: emerger
+    runtime: node
+    plan: starter            # always on, so the built-in midnight job runs. "free" sleeps: then the cron job below is needed.
+    region: singapore
+    branch: main
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGODB_URI
+        sync: false          # MongoDB Atlas connection string (mongodb+srv://...)
+      - key: OWNER_EMAIL
+        sync: false          # the owner's Google email
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: PUBLIC_URL
+        sync: false          # e.g. https://emerger.onrender.com (no trailing slash)
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+
+  # Backup trigger for the daily job (late fees, overdue, expiry). Safe to run more than once a day.
+  - type: cron
+    name: emerger-daily
+    runtime: node
+    plan: starter
+    region: singapore
+    schedule: "35 18 * * *"  # 00:05 India time
+    buildCommand: "true"
+    startCommand: >-
+      node -e "fetch(process.env.APP_URL+'/api/cron/daily',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+process.env.CRON_SECRET},body:'{}'}).then(r=>{console.log(r.status);process.exit(r.ok?0:1)})"
+    envVars:
+      - key: APP_URL
+        sync: false          # same as PUBLIC_URL
+      - key: CRON_SECRET
+        fromService:
+          type: web
+          name: emerger
+          envVarKey: CRON_SECRET
