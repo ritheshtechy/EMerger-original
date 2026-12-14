@@ -2,10 +2,10 @@
   "name": "emerger",
   "version": "2.0.0",
   "private": true,
-  "description": "Emerger Loan: a private lending circle (MERN: MongoDB, Express, React, Node)",
+  "description": "Emerger Loan: React + Express on Node, with the database, sign-in and daily job in Supabase",
   "engines": { "node": ">=20" },
   "scripts": {
-    "build": "npm --prefix server ci --omit=dev --omit=optional && npm --prefix client ci && npm --prefix client run build",
+    "build": "npm --prefix server ci --omit=dev && npm --prefix client ci && npm --prefix client run build",
     "start": "node server/src/index.js",
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",

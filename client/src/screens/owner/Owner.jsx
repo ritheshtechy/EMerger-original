@@ -273,9 +273,10 @@ function Rules() {
       b: <><div className="box">{ch.map(s => <div className="kv" key={s[0]}><span>{s[1]} <b>{setFmt(s, D.set[s[0]])} → {setFmt(s, parsed(s))}</b></span></div>)}</div>
         <p className="mu">Applies to new loans and future fees only. Loans already made keep their terms.</p></>,
       run: async () => {
-        let n = 0;
-        for (const s of ch) { if (!await act('update_setting', { k: s[0], v: parsed(s) }, null, { reload: false })) { await load(); return; } n++; }
-        await load(); say('Rules saved (' + n + ' changed).', 's');
+        for (const [i, s] of ch.entries()) {
+          const last = i === ch.length - 1;
+          if (!await act('update_setting', { k: s[0], v: parsed(s) }, last ? 'Rules saved (' + ch.length + ' changed).' : null, { reload: last })) { await load(); return; }
+        }
       } };
   });
   return <div className="card"><p className="mu sm">Changes apply to new loans and future fees. Loans already made keep their terms.</p>

@@ -1,35 +1,41 @@
-// End-to-end UI test: real Express API + MongoDB + built React app, driven by Playwright (Chromium).
+// End-to-end UI test: real Express API + the Supabase SQL on Postgres + the built React app, in Chromium.
 // Seeds every loan state, opens each screen at 4 widths, fails on console errors, and runs key flows.
-// Usage: (cd client && npm run build) && MONGODB_URI=... node test/ui.js
-// Optional: AXE=/path/to/axe.min.js (accessibility check), SHOTS=/dir (screenshots)
+// Sign-in is simulated by putting a Supabase session in the browser's storage; the server maps the
+// test tokens to users (in production it asks Supabase Auth).
+// Usage: (cd client && npm run build) && node test/ui.js     Optional: AXE=/path/axe.min.js SHOTS=/dir
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
-const mongoose = require('mongoose');
-process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
-process.env.OWNER_EMAIL = 'owner@example.test';
+const { execFileSync } = require('child_process');
+const { Client } = require('pg');
 const { chromium } = require('playwright');
-const M = require('../src/models');
-const auth = require('../src/auth');
-const clock = require('../src/lib/clock');
+const db = require('../src/db');
 const { createApp } = require('../src/app');
 
+const H = { host: process.env.PGHOST || '/var/tmp/pgsim', port: +(process.env.PGPORT || 5544), user: process.env.PGUSER || 'postgres' };
+const OWNER_EMAIL = 'ritheshtechy@gmail.com';
 const AGREEMENT = 'LOAN AGREEMENT. ' + 'The borrower agrees to repay the principal on or before the due date. '.repeat(6);
 const sha = t => crypto.createHash('sha256').update(t).digest('hex');
-let BASE; const users = {};
-const user = (name, email) => { const sub = crypto.randomUUID(); users[name] = { sub, token: auth.sign(sub, (email || name + '@x.test').toLowerCase()) }; };
+const TOKENS = new Map(), users = {};
+let BASE, A;
+const one = async (q, ...a) => { const r = (await A.query(q, a)).rows[0]; return r && r[Object.keys(r)[0]]; };
+async function user(name, email) {
+  const id = crypto.randomUUID(); email = email || name + '@x.test';
+  await A.query('insert into auth.users values($1,$2)', [id, email]);
+  const token = 'tok-' + crypto.randomBytes(16).toString('hex'); TOKENS.set(token, { id, email }); users[name] = { id, email, token };
+}
 async function call(who, fn, args = {}) {
-  const r = await fetch(BASE + '/api/rpc/' + fn, { method: 'POST', headers: { 'content-type': 'application/json', cookie: auth.COOKIE + '=' + users[who].token }, body: JSON.stringify(args) });
+  const r = await fetch(BASE + '/api/rpc/' + fn, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + users[who].token }, body: JSON.stringify(args) });
   const j = await r.json(); if (!r.ok) throw new Error(fn + ': ' + j.error); return j.data;
 }
-const daily = () => require('../src/services/actions').call('daily_job', { system: true });
+const daily = () => A.query('select daily_job()');
 
 async function seed() {
-  user('owner', process.env.OWNER_EMAIL); await call('owner', 'claim_owner', { nm: 'Asha Owner', upi: 'asha@okbank', mob: '9000000000' });
+  await user('owner', OWNER_EMAIL); await call('owner', 'claim_owner', { nm: 'Asha Owner', upi: 'asha@okbank', mob: '9000000000' });
   await call('owner', 'owner_cash', { kind: 'topup', amt: 2000000 });
   const names = ['Ravi Kumar', 'Meena Iyer', 'Arjun Das', 'Priya Nair', 'Kiran Rao', 'Sita Menon', 'Vijay Shah', 'Lata Bose', '<img src=x onerror=alert(1)>'];
   for (const [i, n] of names.entries()) {
-    user('m' + i); const code = await call('owner', 'create_invite');
+    await user('m' + i); const code = await call('owner', 'create_invite');
     await call('m' + i, 'join_app', { ic: code, nm: n, upi: 'm' + i + '@upi', mob: String(9100000000 + i) });
   }
   // m0 pending approval, m1 awaiting signature, m2 awaiting payout, m3 active with partial repayment, m4 overdue with late fees + pending repayment
@@ -38,14 +44,15 @@ async function seed() {
   await call('m1', 'request_loan', { amt: 50000 });
   const l2 = await call('m2', 'request_loan', { amt: 50000 }); await call('m2', 'sign_loan', { lid: l2, txt: AGREEMENT, h: sha(AGREEMENT) });
   const full = async (who, amt) => { const lid = await call(who, 'request_loan', { amt }); await call(who, 'sign_loan', { lid, txt: AGREEMENT, h: sha(AGREEMENT) }); await call('owner', 'mark_paid', { lid, utr: '123456789012' }); return lid; };
+  const lastRep = lid => one('select max(id) from repayments where loan_id=$1', lid);
   const l3 = await full('m3', 50000); await call('m3', 'submit_repayment', { lid: l3, pa: 20000, utr: '111122223333' });
-  await call('owner', 'confirm_repayment', { rid: (await M.Repayment.findOne({ loan_id: l3 }).lean())._id });
+  await call('owner', 'confirm_repayment', { rid: await lastRep(l3) });
   const l5 = await full('m5', 50000); await call('m5', 'submit_repayment', { lid: l5, pa: 50000, utr: '555566667777' });
-  await call('owner', 'confirm_repayment', { rid: (await M.Repayment.findOne({ loan_id: l5 }).lean())._id });
+  await call('owner', 'confirm_repayment', { rid: await lastRep(l5) });
   const l6 = await call('m6', 'request_loan', { amt: 80000 }); await call('owner', 'reject_loan', { lid: l6 });
   await full('m8', 50000);
   const l4 = await full('m4', 50000);
-  await M.Loan.updateOne({ _id: l4 }, { due_date: clock.addDays(clock.today(), -10) }); await daily();
+  await A.query('update loans set due_date=_today()-10 where id=$1', [l4]); await daily();
   await call('m4', 'submit_repayment', { lid: l4, pa: 10000, utr: '444455556666' });
   await call('owner', 'update_setting', { k: 'grace_days', v: 7 });
 }
@@ -60,21 +67,27 @@ const VIEWPORTS = [[360, 640], [390, 844], [768, 1024], [1280, 800]];
 const TABS = { inbox: 'Inbox', members: 'Members', pool: 'Pool', reports: 'Reports', settings: 'More', home: 'Home', loan: 'Loan', history: 'History', profile: 'Profile' };
 
 (async () => {
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27027/emerger_ui?replicaSet=rs0&directConnection=true';
-  await mongoose.connect(uri); await mongoose.connection.dropDatabase(); await M.init();
+  execFileSync(path.join(__dirname, 'db/load.sh'), ['emerger_ui'], { env: { ...process.env, PGHOST: H.host, PGPORT: String(H.port), PGUSER: H.user }, stdio: 'ignore' });
+  process.env.SUPABASE_DB_URL = `postgresql://${H.user}@localhost/emerger_ui?host=${encodeURIComponent(H.host)}&port=${H.port}`;
+  process.env.SUPABASE_URL = 'http://127.0.0.1:59999'; process.env.SUPABASE_ANON_KEY = 'test-anon-key'; // Supabase itself is not reachable in tests
+  A = new Client({ ...H, database: 'emerger_ui' }); await A.connect();
   const dist = path.join(__dirname, '../../client/dist');
   if (!fs.existsSync(dist)) throw new Error('Build the client first: cd client && npm run build');
-  const srv = createApp({ clientDir: dist, limits: false }).listen(0); BASE = 'http://127.0.0.1:' + srv.address().port;
-  await seed(); user('newbie');
+  const srv = createApp({ clientDir: dist, limits: false, verify: async t => TOKENS.get(t) || null }).listen(0); BASE = 'http://127.0.0.1:' + srv.address().port;
+  await seed(); await user('newbie');
   const axe = process.env.AXE && fs.readFileSync(process.env.AXE, 'utf8'), SHOTS = process.env.SHOTS;
   const b = await chromium.launch();
   let n = 0, bad = 0; const axeFail = new Set();
   const ctxFor = async (who, vp) => {
     const c = await b.newContext({ viewport: { width: vp[0], height: vp[1] }, reducedMotion: 'reduce', serviceWorkers: 'block', bypassCSP: !!process.env.AXE });
-    if (who) await c.addCookies([{ name: auth.COOKIE, value: users[who].token, url: BASE }]);
+    if (who) {
+      const u = users[who], session = { access_token: u.token, refresh_token: 'r-' + u.token, token_type: 'bearer', expires_in: 3600 * 24 * 365, expires_at: Math.floor(Date.now() / 1000) + 3600 * 24 * 365,
+        user: { id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email, app_metadata: { provider: 'google' }, user_metadata: {}, created_at: new Date().toISOString() } };
+      await c.addInitScript(s => { if (!sessionStorage.getItem('emg-out')) localStorage.setItem('emerger-auth', s); }, JSON.stringify(session));
+    }
     return c;
   };
-  const watch = (p, errs) => { p.on('pageerror', e => errs.push('pageerror: ' + e.message)); p.on('console', m => { if (m.type() === 'error' && !/favicon|401/.test(m.text())) errs.push('console: ' + m.text()); }); p.on('dialog', d => { errs.push('dialog (XSS?): ' + d.message()); d.dismiss(); }); };
+  const watch = (p, errs) => { p.on('pageerror', e => errs.push('pageerror: ' + e.message)); p.on('console', m => { if (m.type() === 'error' && !/favicon|401|realtime|websocket|127\.0\.0\.1:59999|ERR_CONNECTION_REFUSED|Failed to fetch/i.test(m.text())) errs.push('console: ' + m.text()); }); p.on('dialog', d => { errs.push('dialog (XSS?): ' + d.message()); d.dismiss(); }); };
   const check = async (p, tag, errs) => {
     if (axe) {
       await p.addScriptTag({ content: axe });
@@ -101,7 +114,7 @@ const TABS = { inbox: 'Inbox', members: 'Members', pool: 'Pool', reports: 'Repor
   // ---- interaction flows (390px)
   const flow = async (name, who, f) => {
     n++; const errs = []; const c = await ctxFor(who, [390, 844]); const p = await c.newPage(); watch(p, errs);
-    try { await p.goto(BASE + '/'); await p.waitForSelector('#app > *:not(.skw)'); await f(p, errs); } catch (e) { errs.push(e.message.split('\n')[0]); }
+    try { await p.goto(BASE + '/'); await p.waitForSelector('#app > *:not(.skw)'); await f(p, errs); } catch (e) { errs.push(e.message.split('\n')[0]); errs.push('toast: ' + await p.textContent('#banner-zone').catch(() => '')); if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, 'fail_' + name.replace(/\W+/g, '_') + '.png'), fullPage: true }).catch(() => {}); }
     await c.close(); if (errs.length) bad++;
     console.log(`${errs.length ? 'FAIL' : 'PASS'} flow  ${name}` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
   };
@@ -119,7 +132,7 @@ const TABS = { inbox: 'Inbox', members: 'Members', pool: 'Pool', reports: 'Repor
     await p.$eval('#agr', e => { e.scrollTop = e.scrollHeight; }); await p.waitForTimeout(200);
     expect(!(await p.isDisabled('#signb')), 'sign still locked at end'); await p.click('#signb');
     await p.waitForSelector('text=Owner is sending', { timeout: 5000 });
-    const l = await M.Loan.findOne({ member_id: (await M.Profile.findOne({ google_sub: users.m1.sub }))._id }).lean();
+    const l = (await A.query('select * from loans where member_id=$1', [users.m1.id])).rows[0];
     expect(l.status === 'awaiting_payout' && l.agreement_hash && l.agreement_hash === sha(l.agreement_text), 'signature not stored');
   });
   await flow('member m3 repays: UTR gating then pending card', 'm3', async p => {
@@ -152,7 +165,7 @@ const TABS = { inbox: 'Inbox', members: 'Members', pool: 'Pool', reports: 'Repor
     expect((await p.textContent('#sh_fee_rate_bps')).includes('₹60'), 'helper not live');
     await p.click('button:has-text("Review changes")'); await p.waitForSelector('#modal-cf');
     expect((await p.textContent('#modal-cf')).includes('5% → 6%'), 'no diff'); await p.click('#modal-cf [data-ok]');
-    await p.waitForSelector('text=Rules saved', { timeout: 5000 }); expect((await M.Setting.findById('fee_rate_bps').lean()).value === 600, 'not saved');
+    await p.waitForSelector('text=Rules saved', { timeout: 5000 }); expect(Number(await one("select value from settings where key='fee_rate_bps'")) === 600, 'not saved');
     await call('owner', 'update_setting', { k: 'fee_rate_bps', v: 500 });
   });
   await flow('owner invites, withdraw over free pool is blocked', 'owner', async p => {
@@ -168,11 +181,13 @@ const TABS = { inbox: 'Inbox', members: 'Members', pool: 'Pool', reports: 'Repor
     for (const k of '246810') await p.click(`#modal-pin .pad button:text-is("${k}")`); await p.waitForSelector('#modal-pin', { state: 'detached', timeout: 15000 });
   });
   await flow('sign out returns to the sign-in screen', 'm6', async p => {
+    await p.evaluate(() => sessionStorage.setItem('emg-out', '1'));
     await p.click('#nav button:has-text("Profile")'); await p.click('button:has-text("Sign out")'); await p.waitForSelector('text=Continue with Google');
-    const r = await p.evaluate(async () => (await fetch('/api/state')).status); expect(r === 401, 'still signed in after sign out');
+    expect(!(await p.evaluate(() => localStorage.getItem('emerger-auth'))), 'session kept after sign out');
+    await p.reload(); await p.waitForSelector('text=Continue with Google');
   });
 
-  await b.close(); srv.close(); await mongoose.disconnect();
+  await b.close(); srv.close(); await A.end(); await db.end();
   console.log(`\nUI cases: ${n}, with errors: ${bad}`);
   if (axe) console.log('axe serious/critical: ' + (axeFail.size ? '\n  ' + [...axeFail].join('\n  ') : 'none'));
   process.exit(bad || axeFail.size ? 1 : 0);

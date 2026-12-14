@@ -18,7 +18,7 @@ export function Login() {
     <div className="feat"><Ibb n="shield" /><div><b>No passwords</b><span>Sign in with your Google account</span></div></div>
     <div className="feat"><Ibb n="wallet" c="ok" /><div><b>No surprises</b><span>See the fee, what you receive and what you repay before you ask</span></div></div>
     <div className="feat"><Ibb n="file" c="in" /><div><b>Signed agreements</b><span>Read and e-sign every loan in the app</span></div></div>
-    <button className="gbtn blk mt" onClick={() => { say('Opening Google…', 'i'); location.href = api.googleUrl; }}><GoogleG />Continue with Google</button>
+    <button className="gbtn blk mt" onClick={async () => { say('Opening Google…', 'i'); try { await api.google(); } catch (e) { say(e.message); } }}><GoogleG />Continue with Google</button>
     <p className="mu sm cn" style={{ marginTop: 14 }}>Invite-only. You need an invite code from the owner to join.</p>
     <button type="button" className="txt blk sm" onClick={() => setSheet('fees')}>How fees work</button></Splash>;
 }

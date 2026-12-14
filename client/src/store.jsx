@@ -1,6 +1,6 @@
 // App-wide state: who is signed in, the data they may see (D), the current tab, toasts and sheets.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { api, listen } from './lib/api';
+import { api, listen, onSignedOut } from './lib/api';
 import { hasPin } from './lib/pin';
 import { mk } from './lib/format';
 
@@ -50,6 +50,7 @@ export function AppProvider({ children }) {
 
   const enter = useCallback(async () => {
     try {
+      if (!(await api.hasSession())) { setUser(null); setMe(null); setD(null); setPhase('ready'); return; }
       const r = await api.me();
       setUser(r.user); setMe(r.profile); setIsOwnerMail(!!r.isOwnerEmail);
       if (r.profile) {
@@ -69,13 +70,20 @@ export function AppProvider({ children }) {
     enter();
   }, [enter, say]);
 
+  useEffect(() => {
+    let stop = () => {};
+    onSignedOut(() => { setMe(null); setUser(null); setD(null); setTab(null); setLocked(false); setCf(null); }).then(s => { stop = s; }).catch(() => {});
+    return () => stop();
+  }, []);
+
   // Live updates + 30 s polling fallback
   useEffect(() => {
     if (!me?.id) return;
-    let t;
-    const stop = listen(() => { clearTimeout(t); t = setTimeout(() => { if (!blockReload.current) load(); }, 400); });
+    let t, stop = () => {}, gone = false;
+    listen(() => { clearTimeout(t); t = setTimeout(() => { if (!blockReload.current) load(); }, 400); })
+      .then(s => { if (gone) s(); else stop = s; }).catch(() => {});
     const iv = setInterval(() => { if (!document.hidden && navigator.onLine && !blockReload.current) load(); }, 30000);
-    return () => { stop(); clearInterval(iv); clearTimeout(t); };
+    return () => { gone = true; stop(); clearInterval(iv); clearTimeout(t); };
   }, [me?.id, load]);
   blockReload.current = busy;
 
