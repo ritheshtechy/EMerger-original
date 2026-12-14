@@ -13,7 +13,7 @@ function getPool() {
     const url = process.env.SUPABASE_DB_URL;
     if (!url) throw new Error('SUPABASE_DB_URL is not set');
     const local = /localhost|127\.0\.0\.1|host=\//.test(url);
-    pool = new Pool({ connectionString: url, ssl: local ? false : { rejectUnauthorized: false }, max: Number(process.env.DB_POOL_MAX) || 10, idleTimeoutMillis: 30000 });
+    pool = new Pool({ connectionString: url, ssl: local ? false : { rejectUnauthorized: false }, max: Number(process.env.DB_POOL_MAX) || (process.env.VERCEL ? 2 : 10), idleTimeoutMillis: 30000 });
     pool.on('error', e => console.error('db pool', e.message));
   }
   return pool;

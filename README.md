@@ -2,12 +2,12 @@
 
 Emerger Loan is a private, invite-only lending circle. An owner keeps a pool of money. Members borrow from it, e-sign an agreement, repay by UPI, and their limit goes up each time they repay on time. Every movement of money is written to a ledger that can only be added to, never edited.
 
-## The stack
+## The stack (PERN: Postgres, Express, React, Node), hosted on Vercel
 
 | Part | What | Where |
 |---|---|---|
 | **React** | The app people use: phone-first, installable on the home screen, PRD design | `client/` |
-| **Express on Node.js** | The API the app calls; serves the app too | `server/` |
+| **Express on Node.js** | The API the app calls, running as a Vercel serverless function | `server/`, `api/index.js` |
 | **Supabase** | Postgres database with all the loan rules, Google sign-in, live updates and the midnight job | `supabase/` |
 
 ### How a request flows
@@ -39,7 +39,7 @@ cp .env.example server/.env
 Then fill in `server/.env` with the three values from your Supabase project.
 
 ```bash
-npm --prefix server install
+npm install
 npm --prefix client install
 ```
 
@@ -69,15 +69,26 @@ PGHOST=/var/run/postgresql PGPORT=5432 npm run test:ui
 ```
 This drives the built React app in Chromium (Playwright) at 360, 390, 768 and 1280px, opening every member and owner screen and running the main flows. Add `AXE=/path/to/axe.min.js` to also run accessibility checks.
 
-## Deploy on Render
+## Deploy on Vercel
 
-1. **Get three values from Supabase:**
-   - `SUPABASE_URL` and `SUPABASE_ANON_KEY`: Project Settings → API.
-   - `SUPABASE_DB_URL`: Connect → Connection string → **Transaction pooler** (port 6543), with your database password filled in.
-2. **Create the service:** Render → New → Blueprint → pick this repository. It reads `render.yaml`. Enter the three values.
-3. **Allow sign-ins from the new address:** Supabase → Authentication → URL Configuration.
-   - Set **Site URL** to `https://<your-app>.onrender.com`.
-   - Add the same address under **Redirect URLs**.
-4. **Check it:** open the site and sign in. Existing members and loans are all there, because the database is the same.
+`vercel.json` tells Vercel what to do:
+- Build the React app into `client/dist` and serve it from Vercel's CDN.
+- Run the Express API as one serverless function (`api/index.js`) for every `/api/*` request.
 
-Render builds with `npm run build` and starts with `npm start`. A push to `main` redeploys.
+Steps:
+1. Vercel → your project → **Settings → General**:
+   - **Root Directory** must be empty (the repository root), not `app`.
+   - **Framework Preset**: Other.
+   - Leave the Build and Output settings off "Override". `vercel.json` sets them.
+2. **Settings → Environment Variables**, for Production and Preview:
+
+   | Name | Where to find it in Supabase |
+   |---|---|
+   | `SUPABASE_URL` | Project Settings → API → Project URL |
+   | `SUPABASE_ANON_KEY` | Project Settings → API → `anon` `public` key |
+   | `SUPABASE_DB_URL` | **Connect → Transaction pooler** (port 6543), with your database password filled in |
+
+   Use the **Transaction pooler**: serverless functions open many short connections, and the pooler handles that.
+3. **Settings → Functions → Function Region**: pick the region closest to your Supabase project, e.g. Mumbai (`bom1`).
+4. Deploy: push to `main`, or open a Preview deployment of a branch first.
+5. Supabase → Authentication → URL Configuration: keep your Vercel address as **Site URL**, and add any preview addresses you test with under **Redirect URLs**.

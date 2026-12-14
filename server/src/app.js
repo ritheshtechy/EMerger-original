@@ -8,7 +8,7 @@ const auth = require('./auth');
 const rpc = require('./rpc');
 const { me, state, exportTable } = require('./state');
 
-function createApp({ clientDir = path.join(__dirname, '../../client/dist'), limits = true, verify } = {}) {
+function createApp({ clientDir = path.join(__dirname, '../../client/dist'), serveClient = true, limits = true, verify } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // Render puts one proxy in front of the app
@@ -78,7 +78,7 @@ function createApp({ clientDir = path.join(__dirname, '../../client/dist'), limi
   app.use('/api', api);
 
   // The React app (built by `npm run build` in client/)
-  if (fs.existsSync(clientDir)) {
+  if (serveClient && fs.existsSync(clientDir)) {
     app.use(express.static(clientDir, {
       index: false,
       setHeaders: (res, p) => {
