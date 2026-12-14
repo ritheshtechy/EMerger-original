@@ -68,6 +68,12 @@ async function makePdf(kind,id){
   H('Repayment Receipt #'+r.id);T(stamp);B('Details');KV('Borrower',m.full_name);KV('Loan','#'+l.id+' (principal '+Rs(l.principal)+')');
   KV('Confirmed on',r.confirmed_at?new Date(r.confirmed_at).toLocaleString():'');KV('UTR',r.utr||'');KV('Principal paid',Rs(r.principal_paid));KV('Late fees paid',Rs(r.late_fee_paid));KV('Total received',Rs(r.total_paid));KV('Principal outstanding after this',Rs(left));
   T('Received with thanks by '+(o.name||'the lender')+'.');
+ }else if(kind==='bond'){
+  const b=D.bonds.find(x=>x.id==id),m=U(b.member_id);name='Bond-Agreement-'+b.id;
+  H('Bond Agreement - Bond #'+b.id);T(stamp);
+  (b.agreement_text||'').split('\n\n').forEach(blk=>{const ln=blk.split('\n');B(ln[0].replace(/^## /,''));ln.slice(1).forEach(x=>T(x))});
+  B('Signature');T('Accepted electronically by '+(b.signed_name||m.full_name)+' on '+new Date(b.signed_at).toLocaleString()+' (account '+(m.email||'')+'). Agreement fingerprint (SHA-256): '+(b.agreement_hash||''));
+  B('Status');KV('Status',b.status);KV('Amount in the bond',Rs(b.balance));if(b.start_date)KV('Started',b.start_date);if(b.maturity_date)KV('Matures',b.maturity_date);
  }else if(kind==='ledger'){
   name='Ledger-'+ist();H('Ledger');T(stamp);T('Insert-only record of pool and revenue movements (most recent first).');
   ROW(['Date','Account','Type','Amount','Loan'],1);(D.ledAll||D.led||[]).forEach(x=>ROW([new Date(x.created_at).toLocaleDateString(),x.account,x.entry_type,(x.amount<0?'-':'')+Rs(Math.abs(x.amount)),x.loan_id?'#'+x.loan_id:'']));
@@ -92,9 +98,13 @@ const SETS=[['fee_rate_bps','Processing fee',100,'%',v=>'Taken once at payout. �
  ['limit_step','Limit raise',100,'₹',v=>'Added after each on-time loan'],
  ['auto_approve_pct','Instant approval up to',1,'% of limit',v=>'Requests up to '+v+'% of a limit skip your approval'],
  ['min_loan','Minimum loan',100,'₹',v=>'Smallest amount a member can request'],
- ['queue_expiry_days','Queue and signing expiry',1,'days',v=>'Queued or unsigned requests expire after '+v+' days']];
-const setFmt=(s,v)=>s[3]==='₹'?fm(v):(v/s[2])+(s[3]==='%'||s[3]==='% of limit'?'%':' '+s[3]);
-const settingsView=()=>'<div class="card"><p class="mu sm">Changes apply to new loans and future fees. Loans already made keep their terms.</p>'+SETS.map(s=>{const [k,l,dv,u,h]=s;return'<div class="setrow"><div class="r"><label for="s_'+k+'">'+l+'</label><span class="u">'+(u==='₹'?'<span class="mu">₹</span>':'')+'<input id="s_'+k+'" type="number" inputmode="decimal" step="any" min="0" value="'+D.set[k]/dv+'">'+(u!=='₹'?'<span class="mu sm">'+u+'</span>':'')+'</span></div><p class="help" id="sh_'+k+'">'+h(D.set[k])+'</p></div>'}).join('')+'<button class="blk mt" data-a="saverules" data-cf="1">Review changes</button></div>';
+ ['queue_expiry_days','Queue and signing expiry',1,'days',v=>'Queued or unsigned requests expire after '+v+' days'],
+ ['bonds_enabled','Emerger Bond on (1) or off (0)',1,'',v=>v?'Members can open new bonds':'New bonds are off; existing bonds keep running'],
+ ['bond_rate_bps','Bond interest',100,'% a year',v=>'₹1,000 in a bond earns about '+fm(R(100000*v/10000/12))+' a month'],
+ ['bond_early_fee_bps','Bond early withdrawal fee',100,'%',v=>'Taken from the amount withdrawn before maturity'],
+ ['bond_min','Bond minimum',100,'₹',v=>'Smallest amount to invest or withdraw']];
+const setFmt=(s,v)=>s[3]==='₹'?fm(v):s[3]===''?String(v):(v/s[2])+(s[3]==='%'||s[3]==='% of limit'||s[3]==='% a year'?'%':' '+s[3]);
+const settingsView=()=>'<div class="card"><p class="mu sm">Changes apply to new loans and future fees. Loans already made keep their terms.</p>'+SETS.filter(s=>D.set[s[0]]!==undefined).map(s=>{const [k,l,dv,u,h]=s;return'<div class="setrow"><div class="r"><label for="s_'+k+'">'+l+'</label><span class="u">'+(u==='₹'?'<span class="mu">₹</span>':'')+'<input id="s_'+k+'" type="number" inputmode="decimal" step="any" min="0" value="'+D.set[k]/dv+'">'+(u!=='₹'?'<span class="mu sm">'+u+'</span>':'')+'</span></div><p class="help" id="sh_'+k+'">'+h(D.set[k])+'</p></div>'}).join('')+'<button class="blk mt" data-a="saverules" data-cf="1">Review changes</button></div>';
 
 // ---- PIN lock (local to this device; the real security is still the Google login + database rules)
 let locked=false,showPin=false,fails=0,idleT,pinBuf='',pinBusy=false,pinErr='';
@@ -118,7 +128,7 @@ document.addEventListener('click',e=>{const k=e.target.closest('[data-k]');if(k)
 document.addEventListener('keydown',e=>{if(!locked)return;if(/^\d$/.test(e.key))pinKey(e.key);else if(e.key==='Backspace')pinKey('del');else if(e.key==='Enter'&&!pinLen())pinKey('ok')});
 const pinCard=()=>'<div class="card"><h2>PIN lock</h2><p class="mu sm" style="margin:6px 0 10px">'+(hasPin()?'A PIN is set. The app locks after 5 minutes idle and on every launch.':'Choose 6 to 8 digits. The app locks after 5 minutes idle and on every launch.')+' This is a convenience lock for this device. Use your phone\'s own screen lock too. 5 wrong tries sign you out.</p><input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="'+(hasPin()?'New PIN':'PIN')+'" autocomplete="off"><div class="row"><button data-a="pinsave">'+(hasPin()?'Change PIN':'Set PIN')+'</button>'+(hasPin()?'<button class="bad" data-a="pinoff">Remove PIN</button>':'')+'<button class="ghost" data-a="pinui">Close</button></div></div>';
 
-function modalsHtml(){return locked?pinModal():rd!==null?agrModal():''}
+function modalsHtml(){return locked?pinModal():rd!==null?agrModal():brd?bondAgrModal():''}
 
 window.ACT2={
  readopen(d){rd=+d.id;agrRead=false},readclose(){rd=null;agrRead=false},
