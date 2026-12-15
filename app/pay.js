@@ -116,7 +116,7 @@ function payResultHtml(){if(!presult)return'';const x=payRows().find(r=>r.attemp
  const {fixed,own}=payCats(),prev=payRows().find(r=>r!==x&&r.category!=='Uncategorised'&&((x.payee_upi&&r.payee_upi===x.payee_upi)||(x.payee_mobile&&r.payee_mobile===x.payee_mobile))),
   chip=c=>'<button type="button" data-pcat="'+esc(c)+'" class="'+(pres.cat===c?'on':'')+(prev&&prev.category===c&&pres.cat!==c?' sug':'')+'" aria-pressed="'+(pres.cat===c)+'">'+esc(c)+'</button>';
  return'<div class="md" id="modal-pay" role="dialog" aria-modal="true" aria-labelledby="pr-t"><div class="sheet"><div class="grab"></div><h2 id="pr-t">How did the payment go?</h2><p class="mu">'+fm(x.amount)+' to <b>'+esc(payWho(x))+'</b></p>'+
-  '<div class="seg" role="group" aria-label="Result">'+[['paid','Paid'],['failed','Failed'],['pending','Not sure']].map(([k,t])=>'<button type="button" data-pst="'+k+'" class="'+(pres.st===k?'on':'')+'" aria-pressed="'+(pres.st===k)+'">'+t+'</button>').join('')+'</div>'+
+  '<div class="seg" role="group" aria-label="Result">'+[['paid','Paid'],['failed','Failed'],['pending','Not sure'],['refused','App refused it']].map(([k,t])=>'<button type="button" data-pst="'+k+'" class="'+(pres.st===k?'on':'')+'" aria-pressed="'+(pres.st===k)+'">'+t+'</button>').join('')+'</div>'+
   '<p class="f">Category'+(prev?' <span class="mu sm">· last time: '+esc(prev.category)+'</span>':'')+'</p><div class="chips pcats">'+fixed.map(chip).join('')+'</div>'+
   '<label class="f" for="pcn">Or a new category</label><input id="pcn" maxlength="40" autocomplete="off" placeholder="For example Gym">'+
   '<label class="f" for="pnote">Note (optional)</label><input id="pnote" maxlength="200" autocomplete="off" value="'+esc(x.note||'')+'">'+
@@ -146,7 +146,7 @@ Object.assign(CF,{
   return{t:'Pay '+fm(d.amount)+'?',b:'<div class="box">'+row('To',esc(who))+row(d.method==='mobile'?'Mobile':'UPI ID','<span class="mono">'+esc(d.method==='mobile'?'+91 '+d.payee_mobile:d.payee_upi)+'</span>')+row('Amount',fm(d.amount),'tot')+(d.note?row('Note',esc(d.note)):'')+'</div>'+
    (dup?'<div class="note">You saved '+fm(d.amount)+' to this payee '+R((Date.now()-Date.parse(dup.created_at))/1000)+' seconds ago. Check it is not a double payment.</div>':'')+
    '<p class="f">Pay with</p><div class="chips papps" role="group" aria-label="UPI app">'+PAPPS.map(([k,t])=>'<button type="button" data-papp="'+k+'" class="'+(k===cur?'on':'')+'" aria-pressed="'+(k===cur)+'">'+t+'</button>').join('')+'</div>'+
-   (isShop(d)?'<p class="mu sm">Your UPI app opens with the shop and amount filled in.':d.method==='mobile'?'<p class="mu sm">UPI has no link for phone numbers, so EMerger copies the number and opens your UPI app: choose <b>Pay phone number</b>, paste it and enter <b>'+fm(d.amount)+'</b>.':'<p class="mu sm">Your UPI app opens with <b>'+esc(who)+'</b> filled in. EMerger copies the amount: paste or enter <b>'+fm(d.amount)+'</b> there and pay.')+' Then come back to EMerger to save the result.</p>',ok:'Open UPI app'}},
+   (isShop(d)?'<p class="mu sm">Your UPI app opens with the shop and amount filled in.':d.method==='mobile'?'<p class="mu sm">Your UPI app opens with this number\'s UPI ID (<span class="mono">'+esc(d.payee_mobile)+'@upi</span>) and <b>'+fm(d.amount)+'</b> filled in. <b>Check the bank name your UPI app shows</b> before you pay; if it is not the right person, go back. Google Pay leaves the amount out: paste it.':'<p class="mu sm">Your UPI app opens with <b>'+esc(who)+'</b> and <b>'+fm(d.amount)+'</b> filled in. Google Pay leaves the amount out for payments to people: EMerger copies it, so paste it there.')+' Then come back to EMerger to save the result.</p>',ok:'Open UPI app'}},
  pay_del(d){const x=payRows().find(r=>r.attempt_id===d.id);return{t:'Delete this record?',b:'<p>'+fm(x.amount)+' to <b>'+esc(payWho(x))+'</b> will be removed from your Pay ledger. This does not cancel or refund the payment.</p>',ok:'Delete',no:'Keep it',bad:1}}});
 Object.assign(ACT2,{
  pay_qr(){payMode='qr';payDraft=null;setTimeout(payScan,50)},pay_upi(){stopScan();payMode='upi';payDraft={method:'upi_id'}},pay_mobile(){stopScan();payMode='mobile';payDraft={method:'mobile'}},pay_close(){stopScan();payMode=null;payDraft=null},
@@ -157,17 +157,17 @@ Object.assign(ACT2,{
    if(!r.error){const b=pload(),y=b.find(z=>z.aid===aid);if(y){y.synced=true;psave(b)}}}catch(e){}}
   payMode=null;payDraft=null;
   if(isShop(d)){msg='Opening your UPI app… Come back here to save the result.';mk='i';const u=payLink(x,app);setTimeout(()=>{location.href=u},300);return}
-  if(x.method==='mobile'){   // UPI has no link for a phone number: copy it and open the app
-   await copyText(x.payee_mobile);msg='Number copied. In your UPI app choose Pay phone number, paste it and pay '+fm(x.amount)+'. Then come back here.';mk='i';
-   if(UPIHOME[app])openLink(UPIHOME[app]);return}
-  // a person's UPI ID: the app opens with the payee filled in; the amount is copied to paste
-  const ok=await copyText((x.amount/100).toFixed(2));msg=(ok?'Amount '+fm(x.amount)+' copied. ':'')+'Your UPI app opens with '+(x.payee_name||x.payee_upi)+' filled in: enter '+fm(x.amount)+' and pay, then come back here.';mk='i';
-  openLink(upiPersonLink(app,x.payee_upi,x.payee_name,x.note))},
+  // a person: the app opens with the UPI ID, name and amount filled in (Google Pay: the amount is copied to paste).
+  // A mobile number is opened as that number's UPI ID (number@upi); the UPI app shows the verified bank name before paying.
+  const am=(x.amount/100).toFixed(2),pa=x.method==='mobile'?x.payee_mobile+'@upi':x.payee_upi,ok=await copyText(noAmount(app)?am:pa);
+  msg=noAmount(app)?(ok?'Amount '+fm(x.amount)+' copied. ':'')+'Your UPI app opens with the payee filled in: paste or enter '+fm(x.amount)+' and pay, then come back here.'
+   :'Your UPI app opens with the payee and '+fm(x.amount)+' filled in.'+(x.method==='mobile'?' Check the name it shows is the right person.':'')+' Pay, then come back here.';mk='i';
+  openLink(upiPersonLink(app,pa,x.payee_name||(x.method==='mobile'?'+91 '+x.payee_mobile:''),x.note,am))},
  pay_confirm(d){presult=d.id;pres={st:null,cat:null}},
  async pay_save(){const x=payRows().find(r=>r.attempt_id===presult);if(!x||!pres.st){msg='Choose Paid, Failed or Not sure.';return}
   const nc=($('pcn')&&$('pcn').value.trim().slice(0,40))||'';if(nc&&!pcatList().some(c=>c.toLowerCase()===nc.toLowerCase()))pcatSave(pcatList().concat(nc));const cat=(nc||pres.cat||x.category||'Uncategorised').slice(0,40),note=($('pnote')&&$('pnote').value.trim())||null,ref=($('pref')&&$('pref').value.replace(/\s+/g,''))||null;
-  const st=pres.st,a=pload();let y=a.find(z=>z.aid===presult);if(!y){y={aid:presult,synced:true,at:x.created_at,amount:x.amount,method:x.method};a.push(y)}y.result={st,cat,note,ref};y.rsynced=false;y.asked=true;psave(a);
-  presult=null;pres={st:null,cat:null};msg=st==='paid'?'Saved in your Pay ledger.':st==='failed'?'Saved as failed. It does not count as spending.':'Saved as pending. We will ask again next time.';mk='s';await paySync();if(!navigator.onLine)draw()},
+  let st=pres.st;if(st==='refused'){if(x.upi_app&&x.upi_app!=='any')setNoAmount(x.upi_app,true);st='failed'}const refused=pres.st==='refused',a=pload();let y=a.find(z=>z.aid===presult);if(!y){y={aid:presult,synced:true,at:x.created_at,amount:x.amount,method:x.method};a.push(y)}y.result={st,cat,note,ref};y.rsynced=false;y.asked=true;psave(a);
+  presult=null;pres={st:null,cat:null};msg=refused?'Saved as failed. Next time EMerger opens '+((PAPPS.find(p=>p[0]===x.upi_app)||[0,'that app'])[1])+' without the amount: paste it there.':st==='paid'?'Saved in your Pay ledger.':st==='failed'?'Saved as failed. It does not count as spending.':'Saved as pending. We will ask again next time.';mk='s';await paySync();if(!navigator.onLine)draw()},
  async pay_edit(d){const x=payRows().find(r=>r.attempt_id===d.id);if(!x)return;const cat=$('pc-'+d.id).value,note=$('pn-'+d.id).value.trim()||null;
   if(x.local&&!(D.pay||[]).some(r=>r.attempt_id===d.id)){const a=pload(),y=a.find(z=>z.aid===d.id);if(y){y.result={...(y.result||{st:'pending'}),cat,note};y.rsynced=false;psave(a)}msg='Saved on this phone.';mk='s';return}
   const {error}=await sb.rpc('pay_set_category',{aid:d.id,cat,note});if(error){msg=error.message;srv=true;return}msg='Updated.';mk='s';await load()},
