@@ -50,7 +50,8 @@ const dash = { limit: 100000, next_limit: 200000, status: 'active', loan: { id: 
   fund: { enabled: true, invested: 400000, active: 1, interest_earned: 8900, interest_month: 263, interest_paid: 4932, next_payout: d(17), next_maturity: d(140) },
   pay: { month_spent: 86500, top_category: 'Grocery', pending: 1, last: [{ payee_name: 'Chai Point', amount: 4500, category: 'Snacks', created_at: d(0) }] },
   limit_history: [{ old: 100000, new: 200000, reason: 'growth', at: d(-60) }, { old: 200000, new: 100000, reason: 'override', at: d(-20) }] };
-const rpc = { member_dashboard: dash, owner_info: { name: 'Owner', upi_id: 'o@upi' }, fund_summary: { pool: 900000, free: 700000, revenue: 5000, ceiling: 100000, outstanding: 300000, fees: 5000, late_fees: 0, funds: 400000, fund_due: 102945, fund_interest_paid: 4932 }, is_owner_email: false };
+const AGR = '## Parties\nServer agreement text <b>not html</b>\n\n' + Array.from({ length: 30 }, (_, i) => '## Section ' + i + '\nClause ' + i + ' of the server agreement.').join('\n\n');
+const rpc = { loan_agreement: AGR, fund_agreement: AGR, member_dashboard: dash, owner_info: { name: 'Owner', upi_id: 'o@upi' }, fund_summary: { pool: 900000, free: 700000, revenue: 5000, ceiling: 100000, outstanding: 300000, fees: 5000, late_fees: 0, funds: 400000, fund_due: 102945, fund_interest_paid: 4932 }, is_owner_email: false };
 
 const cases = [['signed out', { uid: null }], ['new google user (join screen)', { uid: 'new' }], ['owner email, not claimed', { uid: 'new', ownerMail: true }],
   ['legacy profile without mobile', { uid: 'm4', nomob: true }], ['owner', { uid: 'o' }], ...members.map(m => ['member in ' + m.id + ' / ' + loans[+m.id.slice(1)].status, { uid: m.id }]),
@@ -95,7 +96,9 @@ const axeSeen = {};
     // member: agreement reader unlocks signing only at the end
     if (c.uid === 'm2') { await pg.click('#nav [data-t="dash"]'); await pg.click('[data-a="readopen"]'); await pg.waitForTimeout(150);
       if (!(await pg.$('#modal-agreement'))) errs.push('agreement reader did not open');
-      else { if (!(await pg.$eval('#signb', b => b.disabled))) errs.push('sign enabled before reading');
+      else { const at = await pg.$eval('#agr', e => [e.textContent, [...e.querySelectorAll('b')].filter(b => b.textContent === 'not html').length]);
+        if (!at[0].includes('Clause 29 of the server agreement') || !at[0].includes('<b>not html</b>') || at[1]) errs.push('agreement reader does not show the escaped server text: '+JSON.stringify([at[0].slice(0,120),at[0].slice(-60),at[1]]));
+        if (!(await pg.$eval('#signb', b => b.disabled))) errs.push('sign enabled before reading');
         await pg.$eval('#agr', e => { e.scrollTop = e.scrollHeight; e.dispatchEvent(new Event('scroll')) }); await pg.waitForTimeout(100);
         if (await pg.$eval('#signb', b => b.disabled)) errs.push('sign still disabled at the end'); await check('agreement'); await pg.keyboard.press('Escape') } }
     // member with no loan: request -> review sheet
@@ -123,6 +126,7 @@ const axeSeen = {};
         if (await pg.$eval('#signb', b => b.disabled)) errs.push('fund sign still disabled at the end'); await check('fund-agreement');
         await pg.click('#signb'); await pg.waitForTimeout(300);
         const call = (await pg.evaluate(() => window.__rpc || [])).find(x => x[0] === 'invest_fund');
+        if (!call || call[1].txt !== AGR) errs.push('invest_fund did not sign the server agreement text');
         if (!call || call[1].amt !== 100000 || call[1].months !== 12 || !/^[0-9a-f]{64}$/.test(call[1].h)) errs.push('invest_fund not called correctly: ' + JSON.stringify(call && { ...call[1], txt: undefined })) } }
     // funds: pay with UTR (submit locked until 12 digits)
     if (c.uid === 'm3') { await pg.click('#nav [data-t="save"]', { timeout: 3000 }).catch(e => errs.push('no Funds tab: ' + e.message.split('\n')[0])); const sb = '[data-a="submit_fund_payment"][data-id="2"]';

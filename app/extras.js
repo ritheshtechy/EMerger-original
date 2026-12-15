@@ -34,9 +34,9 @@ function agrText(l,m){const S=D.set,o=D.owner||{};
  '## Electronic acceptance','By clicking "I agree, e-sign" you confirm that you have read this whole agreement, that you understand it, and that you accept it. Your acceptance is recorded with your account, the date and time, and a fingerprint of this exact text. This is a template and not legal advice.'].reduce((a,x)=>a+(x.startsWith('## ')?(a?'\n\n':'')+x:'\n'+x),'')}
 const agrHtml=t=>t.split('\n\n').map(b=>{const ln=b.split('\n');return'<h3>'+esc(ln[0].replace(/^## /,''))+'</h3>'+ln.slice(1).map(x=>'<p>'+esc(x)+'</p>').join('')}).join('');
 const sha256hex=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
-let rd=null,agrRead=false;
+let rd=null,agrRead=false,agrSrv=null; // agrSrv: the agreement text from the server, the only text that can be signed
 function signBox(l){return'<div class="info">Approved. Read the agreement to the end, then e-sign it. Signing is unlocked when you reach the end.</div><button class="blk mt" data-a="readopen" data-id="'+l.id+'">'+ic('pen',18)+'Read and sign agreement</button>'}
-function agrModal(){const l=D.loans.find(x=>x.id===rd);if(!l)return'';const m=U(l.member_id),txt=agrText(l,m),S=D.set;
+function agrModal(){const l=D.loans.find(x=>x.id===rd);if(!l)return'';const m=U(l.member_id),txt=agrSrv||'Loading the agreement…',S=D.set;
  const kt='<div class="keyt" aria-label="Key terms">'+kv('Principal',fm(l.principal))+kv('You receive',fm(l.principal-l.disbursal_fee))+kv('You repay',fm(l.principal))+kv('Due','within '+S.term_days+' days of payout')+kv('Late fee',S.late_fee_rate_bps_per_day/100+'% a day after '+S.grace_days+' grace days')+'</div>';
  return'<div class="reader" id="modal-agreement" role="dialog" aria-modal="true" aria-labelledby="agr-t"><div class="rh"><div class="r"><button class="txt" data-a="readclose" aria-label="Close agreement">'+ic('x',22)+'</button><b id="agr-t">Loan agreement</b><span class="mu sm" id="agrpct">0% read</span></div><div class="pbar" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="agrbar"><i id="agrp"></i></div></div>'+
   '<div id="agr" tabindex="0"><div class="in">'+kt+agrHtml(txt)+'<p class="mu cn" style="margin-top:24px">End of agreement</p></div></div>'+
@@ -140,12 +140,12 @@ const pinCard=()=>'<div class="card"><h2>PIN lock</h2><p class="mu sm" style="ma
 function modalsHtml(){return locked?pinModal():rd!==null?agrModal():brd?fundAgrModal():''}
 
 window.ACT2={
- readopen(d){rd=+d.id;agrRead=false},readclose(){rd=null;agrRead=false},
+ async readopen(d){agrSrv=null;const {data,error}=await sb.rpc('loan_agreement',{lid:+d.id});if(error){msg=error.message;mk='e';return}agrSrv=data;rd=+d.id;agrRead=false},readclose(){rd=null;agrRead=false;agrSrv=null},
  async sign_loan(d){if(!agrRead){msg='Read the whole agreement to the end first.';return}
-  const l=D.loans.find(x=>x.id===+d.id),txt=agrText(l,U(l.member_id)),h=await sha256hex(txt);
+  const l=D.loans.find(x=>x.id===+d.id),txt=agrSrv;if(!txt){msg='Open the agreement again.';return}const h=await sha256hex(txt);
   const {error}=await sb.rpc('sign_loan',{lid:l.id,txt,h});
   if(error){msg=error.message;return}
-  msg='Signed. The owner will send '+fm(l.principal-l.disbursal_fee)+'.';mk='s';rd=null;agrRead=false;await load()},
+  msg='Signed. The owner will send '+fm(l.principal-l.disbursal_fee)+'.';mk='s';rd=null;agrRead=false;agrSrv=null;await load()},
  pinui(){showPin=!showPin},
  async pinsave(){const p=$('pin').value;if(!/^\d{6,8}$/.test(p)){msg='PIN must be 6 to 8 digits.';return}
   const s=b64(crypto.getRandomValues(new Uint8Array(16)));localStorage.setItem(pk(),JSON.stringify({s,i:PIN_IT,n:p.length,h:await hp(p,s,PIN_IT)}));msg='PIN saved.';mk='s';showPin=false;bump()},

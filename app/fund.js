@@ -14,16 +14,7 @@ const monthEnd=()=>{const t=new Date(ist()+'T00:00:00');return new Date(t.getFul
 const addMonths=(ymd,n)=>{const d=new Date(ymd+'T00:00:00');d.setMonth(d.getMonth()+n);return d};
 
 // ---- agreement (the exact text is fingerprinted with SHA-256 and checked by the database)
-function fundText(amt,months,m,rate,fee){const o=D.owner||{};
- return['## Parties','Borrower (pool owner): '+(o.name||'Owner')+' (UPI '+(o.upi_id||'')+')','Investor: '+m.full_name+' ('+(m.email||'')+', mobile '+(m.mobile||'')+', UPI '+m.upi_id+')',
- '## Fund terms','Amount invested: '+Rs(amt),'Tenure: '+months+' months, starting on the day the owner confirms your payment.','Interest: '+rate/100+'% a year, worked out every day on the amount still in the fund (amount x '+rate/100+'% / 365 for each day).',
- '## Interest payments','Interest earned in each calendar month is paid to your UPI ID after the month ends. Interest for the last part of the tenure is paid at maturity.',
- '## Maturity','At the end of the tenure the full amount still in the fund is paid back to your UPI ID with no fee.',
- '## Early withdrawal','You may withdraw any amount of at least '+Rs(bMin())+' before maturity. A fee of '+fee/100+'% of the amount you withdraw is deducted. What stays in the fund must be zero or at least '+Rs(bMin())+'. Interest continues on what stays.',
- '## Use of money and risk','Your money joins the lending pool and is lent to other members of this private circle. If borrowers do not repay, payments to you may be delayed or reduced. This is not a bank deposit and is not covered by DICGC deposit insurance.',
- '## Payments','You pay by UPI to the owner and enter the UTR. The fund starts only after the owner confirms the payment against the UTR. All payments to you are made by UPI and recorded in the app.',
- '## Electronic acceptance','By clicking "I agree, e-sign" you confirm that you have read this whole agreement, that you understand it, and that you accept it. Your acceptance is recorded with your account, the date and time, and a fingerprint of this exact text. This is a template and not legal advice.'].reduce((a,x)=>a+(x.startsWith('## ')?(a?'\n\n':'')+x:'\n'+x),'')}
-function fundAgrModal(){if(!brd)return'';const {amt,months}=brd,r=bRate(),t=fundText(amt,months,me,r,bFee());
+function fundAgrModal(){if(!brd)return'';const {amt,months}=brd,r=bRate(),t=brd.txt||'Loading the agreement…';
  const kt='<div class="keyt" aria-label="Key terms">'+kv('You invest',fm(amt))+kv('Tenure',months+' months')+kv('Interest',r/100+'% a year, paid monthly')+kv('Interest over tenure','about '+fm(R(amt*r/10000*months/12)))+kv('Early withdrawal fee',bFee()/100+'% of the amount withdrawn')+'</div>';
  return'<div class="reader" id="modal-agreement" role="dialog" aria-modal="true" aria-labelledby="agr-t"><div class="rh"><div class="r"><button class="txt" data-a="fundclose" aria-label="Close agreement">'+ic('x',22)+'</button><b id="agr-t">Fund agreement</b><span class="mu sm" id="agrpct">0% read</span></div><div class="pbar" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="agrbar"><i id="agrp"></i></div></div>'+
   '<div id="agr" tabindex="0"><div class="in">'+kt+agrHtml(t)+'<p class="mu cn" style="margin-top:24px">End of agreement</p></div></div>'+
@@ -109,10 +100,11 @@ Object.assign(CF,{
  mark_fund_payout_paid(d){const p=D.bpay.find(x=>x.id===+d.id),m=U(p.member_id),u=utrOf('pu'+d.id);if(!/^\d{12}$/.test(u))return'Enter the 12-digit UTR from your UPI app first.';
   return{t:'Mark '+fm(p.net)+' as paid?',b:'<div class="box">'+row('Sent',fm(p.net))+row('To',esc(m.full_name))+row('For',PKN[p.kind]+' · fund #'+p.fund_id)+row('UTR','<span class="mono">'+esc(u)+'</span>')+'</div><div class="note">Only confirm after '+fm(p.net)+' has left your account.</div>',ok:'Mark as paid'}}});
 Object.assign(ACT2,{
- fundread(){const a=P('bamt');if(!a){msg='Enter how much you want to invest.';return}if(a<bMin()){msg='Minimum investment is '+fm(bMin())+'.';return}brd={amt:a,months:bten};agrRead=false},
+ async fundread(){const a=P('bamt');if(!a){msg='Enter how much you want to invest.';return}if(a<bMin()){msg='Minimum investment is '+fm(bMin())+'.';return}
+  const {data,error}=await sb.rpc('fund_agreement',{amt:a,months:bten});if(error){msg=error.message;mk='e';return}brd={amt:a,months:bten,txt:data};agrRead=false},
  fundclose(){brd=null;agrRead=false},
  async fundsign(){if(!brd)return;if(!agrRead){msg='Read the whole agreement to the end first.';return}
-  const {amt,months}=brd,txt=fundText(amt,months,me,bRate(),bFee()),h=await sha256hex(txt);
+  const {amt,months,txt}=brd,h=await sha256hex(txt);
   const {error}=await sb.rpc('invest_fund',{amt,months,txt,h});
   if(error){msg=error.message;srv=true;return}
   brd=null;agrRead=false;msg='Signed. Now pay '+fm(amt)+' to the owner and enter the UTR.';mk='s';fresh=true;await load()}});
