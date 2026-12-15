@@ -177,13 +177,13 @@ class Life:
             amt = l['op'] if last else max(1, min(l['op'] - 1, int(l['op'] / (len(p['dates']) + 1) * rnd.uniform(.6, 1.2))))
             if last and l['op'] == 0: amt = 0
             if p['bounce']:                         # first try with a wrong UTR: owner rejects, she sends again
-                p['bounce'] = 0; s.call('asha', 'submit_repayment', l['id'], amt, 'WRONG'); y['loan_txn'] += 1; y['loan_repay_rejected'] += 1
+                p['bounce'] = 0; s.call('asha', 'submit_repayment', l['id'], amt, sim.UTR()); y['loan_txn'] += 1; y['loan_repay_rejected'] += 1
                 s.refused('asha', 'submit_repayment', 'already awaiting', l['id'], amt, 'x')
                 s.call('owner', 'reject_repayment', s.w.last_rep(l['id']))
             late_due = l['late'] - l['late_paid']
             s.eq(s.one('select late_due(%s)', l['id']), late_due, f'late fee owed on loan #{l["id"]}')
             s.eq(s.one('select out_p(%s)', l['id']), l['op'], f'principal owed on loan #{l["id"]}')
-            s.call('asha', 'submit_repayment', l['id'], amt, f'UTRR{l["id"]:06d}{len(p["dates"])}')
+            s.call('asha', 'submit_repayment', l['id'], amt, sim.UTR())
             s.call('owner', 'confirm_repayment', s.w.last_rep(l['id']))
             y['loan_txn'] += 1; y['loan_repayments'] += 1; y['loan_repaid'] += amt; y['late_fee_paid'] += late_due
             l['op'] -= amt; l['late_paid'] += late_due; s.pool += amt; s.rev += late_due
@@ -245,10 +245,10 @@ class Life:
         months = rnd.choice([3, 6, 9, 12])
         if rnd.random() < .02: s.refused('asha', 'invest_fund', 'Minimum investment', 9900, months, BA, BAH)
         if rnd.random() < .02: s.refused('asha', 'invest_fund', '3, 6, 9 or 12', amt, 7, BA, BAH)
-        bid = s.call('asha', 'invest_fund', amt, months, BA, BAH)
+        t = s.call('asha', 'fund_agreement', amt, months); bid = s.call('asha', 'invest_fund', amt, months, t, hashlib.sha256(t.encode()).hexdigest())
         if rnd.random() < .05:                      # she sends a wrong UTR first; owner rejects; she sends the right one
-            s.call('asha', 'submit_fund_payment', bid, '000000000000'); s.call('owner', 'reject_fund_payment', bid); y['fund_utr_rejected'] += 1
-        s.call('asha', 'submit_fund_payment', bid, f'{bid:012d}'); s.call('owner', 'confirm_fund_payment', bid)
+            s.call('asha', 'submit_fund_payment', bid, sim.UTR()); s.call('owner', 'reject_fund_payment', bid); y['fund_utr_rejected'] += 1
+        s.call('asha', 'submit_fund_payment', bid, sim.UTR()); s.call('owner', 'confirm_fund_payment', bid)
         f = dict(id=bid, bal=amt, principal=amt, start=s.day, mat=add_months(s.day, months), rate=s.fund_rate, fee_bps=100, st='active', acc={},
                  acc_to=s.day - dt.timedelta(days=1), periods=set(), int_created=0, int_paid=0, due=[], why=None)
         s.funds[bid] = f; s.pool += amt; s.after_cash()
@@ -259,7 +259,7 @@ class Life:
 
     def abandoned_fund(s):
         if s.status != 'active': return
-        bid = s.call('asha', 'invest_fund', 10000, 3, BA, BAH); s.Y()['fund_abandoned'] += 1; s.abandon_until = s.day + dt.timedelta(days=7); s.abandoned += 1
+        t = s.call('asha', 'fund_agreement', 10000, 3); bid = s.call('asha', 'invest_fund', 10000, 3, t, hashlib.sha256(t.encode()).hexdigest()); s.Y()['fund_abandoned'] += 1; s.abandon_until = s.day + dt.timedelta(days=7); s.abandoned += 1
 
     def owner_pays_fund_payouts(s):
         y = s.Y()

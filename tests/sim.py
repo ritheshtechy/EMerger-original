@@ -4,6 +4,8 @@ with auth.uid()/email faked through GUCs, so RLS and owner checks behave like Su
 import os, psycopg2, uuid, random, threading, hashlib, sys, traceback, json
 H = dict(host=os.environ.get('PGHOST', '/var/tmp/pgsim'), port=int(os.environ.get('PGPORT', 5544)), user='postgres')
 OWNER_EMAIL = 'ritheshtechy@gmail.com'
+_utr = iter(range(100000000000, 999999999999, 7919))
+def UTR(): return str(next(_utr))   # a fresh 12-digit UTR each time
 AGREEMENT = 'LOAN AGREEMENT. ' + 'The borrower agrees to repay the principal on or before the due date. ' * 6
 
 def admin():
@@ -56,7 +58,7 @@ class World:
         s.user(name); code = s.call('owner', 'create_invite')
         s.call(name, 'join_app', code, name.upper(), name + '@upi', mob)
     def sign(s, who, lid):
-        s.call(who, 'sign_loan', lid, AGREEMENT, hashlib.sha256(AGREEMENT.encode()).hexdigest())
+        t = s.call(who, 'loan_agreement', lid); s.call(who, 'sign_loan', lid, t, hashlib.sha256(t.encode()).hexdigest())
     def status(s, lid): return s.one('select status from loans where id=%s', lid)
     def outp(s, lid): return s.one('select out_p(%s)', lid)
     def latedue(s, lid): return s.one('select late_due(%s)', lid)
@@ -69,7 +71,7 @@ class World:
         return lid
     def repay(s, who, lid, amt=None):
         amt = amt if amt is not None else s.outp(lid)
-        s.call(who, 'submit_repayment', lid, amt, 'R' + str(lid)); s.call('owner', 'confirm_repayment', s.last_rep(lid))
+        s.call(who, 'submit_repayment', lid, amt, UTR()); s.call('owner', 'confirm_repayment', s.last_rep(lid))
 
     # ---- invariants checked at the end of every simulation
     def invariants(s):
@@ -136,32 +138,32 @@ def _(w): w.setup(0); assert w.one("select role from profiles") == 'owner'
 @sc('non-owner email cannot claim owner')
 def _(w): w.user('x'); expect_err(w, 'not the owner', 'x', 'claim_owner', 'X', 'x@upi', '9123456789')
 @sc('second owner claim refused')
-def _(w): w.setup(0); w.user('x', OWNER_EMAIL.upper()); expect_err(w, 'Owner already exists', 'x', 'claim_owner', 'X', 'x@u', '9123456780')
+def _(w): w.setup(0); w.user('x', OWNER_EMAIL.upper()); expect_err(w, 'Owner already exists', 'x', 'claim_owner', 'X', 'x@upi', '9123456780')
 @sc('member joins with invite code')
 def _(w): w.setup(1); assert w.one("select current_limit from profiles where role='member'") == 100000
 @sc('invite code is single-use')
 def _(w):
     w.setup(0); code = w.call('owner', 'create_invite'); w.user('a'); w.user('b')
-    w.call('a', 'join_app', code, 'A', 'a@u', '9111111111'); expect_err(w, 'Invalid or expired', 'b', 'join_app', code, 'B', 'b@u', '9222222222')
+    w.call('a', 'join_app', code, 'A', 'a@upi', '9111111111'); expect_err(w, 'Invalid or expired', 'b', 'join_app', code, 'B', 'b@upi', '9222222222')
 @sc('invite code case/space-insensitive')
-def _(w): w.setup(0); c = w.call('owner', 'create_invite'); w.user('a'); w.call('a', 'join_app', '  ' + c.lower() + ' ', 'A', 'a@u', '9111111111')
+def _(w): w.setup(0); c = w.call('owner', 'create_invite'); w.user('a'); w.call('a', 'join_app', '  ' + c.lower() + ' ', 'A', 'a@upi', '9111111111')
 @sc('expired invite refused')
 def _(w):
     w.setup(0); c = w.call('owner', 'create_invite'); w.sql("update invites set expires_at=now()-interval '1 s'"); w.user('a')
-    expect_err(w, 'Invalid or expired', 'a', 'join_app', c, 'A', 'a@u', '9111111111')
+    expect_err(w, 'Invalid or expired', 'a', 'join_app', c, 'A', 'a@upi', '9111111111')
 @sc('bogus invite code refused')
-def _(w): w.setup(0); w.user('a'); expect_err(w, 'Invalid or expired', 'a', 'join_app', 'NOPE', 'A', 'a@u', '9111111111')
+def _(w): w.setup(0); w.user('a'); expect_err(w, 'Invalid or expired', 'a', 'join_app', 'NOPE', 'A', 'a@upi', '9111111111')
 @sc('duplicate mobile refused')
 def _(w):
     w.setup(1); c = w.call('owner', 'create_invite'); w.user('z')
-    expect_err(w, 'already registered', 'z', 'join_app', c, 'Z', 'z@u', '9100000000')
+    expect_err(w, 'already registered', 'z', 'join_app', c, 'Z', 'z@upi', '9100000000')
 @sc('invalid mobile refused (5xxxxx, 9 digits, letters)')
 def _(w):
     w.setup(0); w.user('a')
     for m in ['5123456789', '912345678', '91234567890', 'abcdefghij', None]:
-        c = w.call('owner', 'create_invite'); expect_err(w, 'valid 10 digit', 'a', 'join_app', c, 'A', 'a@u', m)
+        c = w.call('owner', 'create_invite'); expect_err(w, 'valid 10 digit', 'a', 'join_app', c, 'A', 'a@upi', m)
 @sc('owner email cannot join as member')
-def _(w): w.user('owner', OWNER_EMAIL); w.call('owner', 'claim_owner', 'O', 'o@u', '9000000000'); w.user('o2', OWNER_EMAIL); expect_err(w, 'owner setup', 'o2', 'join_app', 'X', 'n', 'u', '9111111111')
+def _(w): w.user('owner', OWNER_EMAIL); w.call('owner', 'claim_owner', 'O', 'o@upi', '9000000000'); w.user('o2', OWNER_EMAIL); expect_err(w, 'owner setup', 'o2', 'join_app', 'X', 'n', 'u', '9111111111')
 @sc('already-joined member cannot join again')
 def _(w): w.setup(1); c = w.call('owner', 'create_invite'); expect_err(w, 'Already joined', 'm0', 'join_app', c, 'A', 'a', '9333333333')
 @sc('set_my_mobile only when missing')
@@ -213,22 +215,22 @@ def _(w):
     for a in [10000, 25000, 1]: w.repay('m0', lid, a)
     assert w.outp(lid) == 64999; w.repay('m0', lid); assert w.status(lid) == 'closed'
 @sc('repay more than owed refused')
-def _(w): w.setup(1, 10**6); lid = w.full_loan('m0', 100000); expect_err(w, 'between', 'm0', 'submit_repayment', lid, 100001, 'u')
+def _(w): w.setup(1, 10**6); lid = w.full_loan('m0', 100000); expect_err(w, 'between', 'm0', 'submit_repayment', lid, 100001, UTR())
 @sc('repay zero refused')
-def _(w): w.setup(1, 10**6); lid = w.full_loan('m0', 100000); expect_err(w, 'between', 'm0', 'submit_repayment', lid, 0, 'u')
+def _(w): w.setup(1, 10**6); lid = w.full_loan('m0', 100000); expect_err(w, 'between', 'm0', 'submit_repayment', lid, 0, UTR())
 @sc('second pending repayment refused')
 def _(w):
-    w.setup(1, 10**6); lid = w.full_loan('m0', 100000); w.call('m0', 'submit_repayment', lid, 100, 'a')
-    expect_err(w, 'already awaiting', 'm0', 'submit_repayment', lid, 100, 'b')
+    w.setup(1, 10**6); lid = w.full_loan('m0', 100000); w.call('m0', 'submit_repayment', lid, 100, UTR())
+    expect_err(w, 'already awaiting', 'm0', 'submit_repayment', lid, 100, UTR())
 @sc('rejected repayment does not reduce balance')
 def _(w):
-    w.setup(1, 10**6); lid = w.full_loan('m0', 100000); w.call('m0', 'submit_repayment', lid, 5000, 'bad')
+    w.setup(1, 10**6); lid = w.full_loan('m0', 100000); w.call('m0', 'submit_repayment', lid, 5000, UTR())
     w.call('owner', 'reject_repayment', w.last_rep(lid)); assert w.outp(lid) == 100000
 @sc('member cannot repay someone else\'s loan')
-def _(w): w.setup(2, 10**6); lid = w.full_loan('m0', 50000); expect_err(w, 'No repayable', 'm1', 'submit_repayment', lid, 100, 'x')
+def _(w): w.setup(2, 10**6); lid = w.full_loan('m0', 50000); expect_err(w, 'No repayable', 'm1', 'submit_repayment', lid, 100, UTR())
 @sc('confirm same repayment twice refused')
 def _(w):
-    w.setup(1, 10**6); lid = w.full_loan('m0', 100000); w.call('m0', 'submit_repayment', lid, 100, 'a'); r = w.last_rep(lid)
+    w.setup(1, 10**6); lid = w.full_loan('m0', 100000); w.call('m0', 'submit_repayment', lid, 100, UTR()); r = w.last_rep(lid)
     w.call('owner', 'confirm_repayment', r); expect_err(w, 'Not pending', 'owner', 'confirm_repayment', r)
 @sc('mark_paid twice refused')
 def _(w):
@@ -237,13 +239,13 @@ def _(w):
 @sc('cannot pay out before signature')
 def _(w): w.setup(1, 10**6); lid = w.call('m0', 'request_loan', 50000); expect_err(w, 'Not awaiting payout', 'owner', 'mark_paid', lid, 'U')
 @sc('sign with tampered fingerprint refused')
-def _(w): w.setup(1, 10**6); lid = w.call('m0', 'request_loan', 50000); expect_err(w, 'fingerprint', 'm0', 'sign_loan', lid, AGREEMENT, 'ab' * 32)
+def _(w): w.setup(1, 10**6); lid = w.call('m0', 'request_loan', 50000); expect_err(w, 'fingerprint', 'm0', 'sign_loan', lid, w.call('m0', 'loan_agreement', lid), 'ab' * 32)
 @sc('sign with short agreement refused')
-def _(w): w.setup(1, 10**6); lid = w.call('m0', 'request_loan', 50000); t = 'short'; expect_err(w, 'missing', 'm0', 'sign_loan', lid, t, hashlib.sha256(t.encode()).hexdigest())
-@sc('sign with unicode agreement (₹, Hindi) works')
+def _(w): w.setup(1, 10**6); lid = w.call('m0', 'request_loan', 50000); t = 'short'; expect_err(w, 'changed', 'm0', 'sign_loan', lid, t, hashlib.sha256(t.encode()).hexdigest())
+@sc('member cannot sign a changed agreement (even one extra character)')
 def _(w):
-    w.setup(1, 10**6); lid = w.call('m0', 'request_loan', 50000); t = AGREEMENT + ' ₹५००  ऋण समझौता'
-    w.call('m0', 'sign_loan', lid, t, hashlib.sha256(t.encode()).hexdigest()); assert w.status(lid) == 'awaiting_payout'
+    w.setup(1, 10**6); lid = w.call('m0', 'request_loan', 50000); t = w.call('m0', 'loan_agreement', lid) + ' ₹५००  ऋण समझौता'
+    expect_err(w, 'changed', 'm0', 'sign_loan', lid, t, hashlib.sha256(t.encode()).hexdigest()); w.sign('m0', lid); assert w.status(lid) == 'awaiting_payout'
 @sc('member cannot sign someone else\'s loan')
 def _(w): w.setup(2, 10**6); lid = w.call('m0', 'request_loan', 50000); expect_err(w, 'Nothing to sign', 'm1', 'sign_loan', lid, AGREEMENT, hashlib.sha256(AGREEMENT.encode()).hexdigest())
 @sc('member cancels pending request')
@@ -326,18 +328,18 @@ def _(w):
 def _(w):
     w.setup(1, 10**6); lid = w.full_loan('m0', 100000)
     for d in range(31, 39): w.days = d; w.daily()
-    w.call('m0', 'submit_repayment', lid, w.outp(lid), 'x')   # snapshot of late fee taken here
+    w.call('m0', 'submit_repayment', lid, w.outp(lid), UTR())   # snapshot of late fee taken here
     w.days = 39; w.daily()                                     # another late fee lands before the owner confirms
     w.call('owner', 'confirm_repayment', w.last_rep(lid))
     # now: principal 0, late fee still owed -> can the member pay it?
-    try: w.call('m0', 'submit_repayment', lid, 0, 'y'); w.call('owner', 'confirm_repayment', w.last_rep(lid)); paid = w.status(lid) == 'closed'
+    try: w.call('m0', 'submit_repayment', lid, 0, UTR()); w.call('owner', 'confirm_repayment', w.last_rep(lid)); paid = w.status(lid) == 'closed'
     except Err: paid = False
     assert w.status(lid) == 'closed' or paid, f'loan stuck in {w.status(lid)}: principal {w.outp(lid)}, late fee due {w.latedue(lid)}, member cannot pay it'
 @sc('fully-paid-principal loan keeps defaulting (BUG probe)')
 def _(w):
     w.setup(1, 10**6); lid = w.full_loan('m0', 100000)
     for d in range(31, 39): w.days = d; w.daily()
-    w.call('m0', 'submit_repayment', lid, w.outp(lid), 'x'); w.days = 39; w.daily(); w.call('owner', 'confirm_repayment', w.last_rep(lid))
+    w.call('m0', 'submit_repayment', lid, w.outp(lid), UTR()); w.days = 39; w.daily(); w.call('owner', 'confirm_repayment', w.last_rep(lid))
     for d in range(40, 80): w.days = d; w.daily()
     assert w.one("select status from profiles where role='member'") == 'active', f'member suspended and loan {w.status(lid)} although principal was fully repaid'
 @sc('unsigned loan holds the pool forever (BUG probe)')
@@ -366,7 +368,7 @@ def _(w):
         try: w.call('m0', 'submit_repayment', lid, 100000, utr, conn=c); time.sleep(0.5); c.commit()
         except Err as e: c.rollback(); errs.append(str(e))
     # second submit starts while the first is still uncommitted
-    ts = [threading.Thread(target=go, args=(c, f'u{i}', i * 0.1)) for i, c in enumerate(conns)]; [t.start() for t in ts]; [t.join() for t in ts]
+    ts = [threading.Thread(target=go, args=(c, f'55555555555{i}', i * 0.1)) for i, c in enumerate(conns)]; [t.start() for t in ts]; [t.join() for t in ts]
     for r, in w.sql("select id from repayments where status='pending' order by id"):
         try: w.call('owner', 'confirm_repayment', r)
         except Err as e: errs.append(str(e))
@@ -401,12 +403,13 @@ def _(w):
 @sc('XSS-ish names stored as plain text')
 def _(w):
     w.setup(0); c = w.call('owner', 'create_invite'); w.user('h')
-    w.call('h', 'join_app', c, '<img src=x onerror=alert(1)>', '"><script>', '9555555555')
+    expect_err(w, 'valid UPI ID', 'h', 'join_app', c, 'H', '"><script>', '9555555555')
+    w.call('h', 'join_app', c, '<img src=x onerror=alert(1)>', 'h@upi', '9555555555')
     assert w.one("select full_name from profiles where role='member'").startswith('<img')
 @sc('SQL-injection-looking inputs are harmless')
 def _(w):
     w.setup(1, 10**6); lid = w.full_loan('m0', 50000)
-    w.call('m0', 'submit_repayment', lid, 100, "'); drop table loans; --"); assert w.one('select count(*) from loans') == 1
+    expect_err(w, '12-digit UTR', 'm0', 'submit_repayment', lid, 100, "'); drop table loans; --"); assert w.one('select count(*) from loans') == 1
 @sc('pool_summary numbers consistent')
 def _(w):
     w.setup(2, 10**6); a = w.full_loan('m0', 100000); w.repay('m0', a, 40000)
@@ -438,9 +441,9 @@ def _(w):
 def _(w):
     w.setup(1, 10**6); lid = w.full_loan('m0', 100000)
     for d in range(31, 39): w.days = d; w.daily()
-    w.call('m0', 'submit_repayment', lid, w.outp(lid), 'x'); w.days = 39; w.daily(); w.call('owner', 'confirm_repayment', w.last_rep(lid))
+    w.call('m0', 'submit_repayment', lid, w.outp(lid), UTR()); w.days = 39; w.daily(); w.call('owner', 'confirm_repayment', w.last_rep(lid))
     assert w.outp(lid) == 0 and w.latedue(lid) == 400
-    expect_err(w, 'between', 'm0', 'submit_repayment', lid, 1, 'y'); w.repay('m0', lid, 0); assert w.status(lid) == 'closed'
+    expect_err(w, 'between', 'm0', 'submit_repayment', lid, 1, UTR()); w.repay('m0', lid, 0); assert w.status(lid) == 'closed'
 @sc('member cancels unsigned loan, pool goes to next in queue')
 def _(w):
     w.setup(2, 50000); a = w.call('m0', 'request_loan', 50000); b = w.call('m1', 'request_loan', 50000); assert w.status(b) == 'queued'
@@ -478,12 +481,65 @@ def _(w):
         expect_err(w, e, 'owner', 'update_setting', k, v)
 
 
+
+# ---------------- Security (migration_security_v1)
+@sc('security: app users cannot write or TRUNCATE any table directly')
+def _(w):
+    w.setup(1, 10**6)
+    bad = w.sql("""select c.relname||' '||p from pg_class c join pg_namespace n on n.oid=c.relnamespace, unnest(array['INSERT','UPDATE','DELETE','TRUNCATE']) p, unnest(array['anon','authenticated']) r
+                  where n.nspname='public' and c.relkind='r' and has_table_privilege(r, c.oid, p)""")
+    assert not bad, f'write privileges left: {bad[:5]}'
+    bad = w.sql("select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and has_table_privilege('anon', c.oid, 'SELECT')")
+    assert not bad, f'anon can read: {bad}'
+    bad = w.sql("select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and has_function_privilege('anon', p.oid, 'EXECUTE')")
+    assert not bad, f'anon can run: {bad}'
+    bad = w.sql("select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and not c.relrowsecurity")
+    assert not bad, f'row-level security off: {bad}'
+    for role in ['anon', 'authenticated']:
+        cur = w.c.cursor(); cur.execute('set role ' + role)
+        try: cur.execute('truncate ledger_entries'); raise AssertionError(role + ' could truncate the ledger')
+        except psycopg2.Error: pass
+        finally: cur.execute('reset role')
+    assert w.one('select pool_bal()') == 10**6
+@sc('security: the agreement stored is the server text, never the member\'s own text')
+def _(w):
+    w.setup(1, 10**6); lid = w.call('m0', 'request_loan', 50000); fake = 'I owe nothing and never have to repay. ' * 10
+    expect_err(w, 'changed', 'm0', 'sign_loan', lid, fake, hashlib.sha256(fake.encode()).hexdigest())
+    t = w.call('m0', 'loan_agreement', lid); assert 'Principal (the amount you must repay): Rs 500.00' in t and 'Processing fee (5% of principal): Rs 25.00' in t and 'late fee of 0.4%' in t, t
+    w.sign('m0', lid); assert w.one('select agreement_text from loans where id=%s', lid) == t
+    fund_on(w); fake = 'The owner pays 90% a month. ' * 15
+    expect_err(w, 'changed', 'm0', 'invest_fund', 1234567, 6, fake, hashlib.sha256(fake.encode()).hexdigest())
+    t = w.call('m0', 'fund_agreement', 1234567, 6); assert 'Amount invested: Rs 12,345.67' in t and 'Interest: 12% a year' in t, t
+    expect_err(w, 'Loan not found', 'm0', 'loan_agreement', lid + 99)
+@sc('security: another member cannot read your agreement')
+def _(w): w.setup(2, 10**6); lid = w.call('m0', 'request_loan', 50000); expect_err(w, 'Loan not found', 'm1', 'loan_agreement', lid); assert 'Borrower: M0' in w.call('owner', 'loan_agreement', lid)
+@sc('security: UTR must be 12 digits and can be used only once')
+def _(w):
+    w.setup(2, 10**7); fund_on(w); a = w.full_loan('m0', 100000); b = w.full_loan('m1', 50000)
+    for bad in ['1', 'x', '', '12345678901', '1234567890123', 'ABCDEFGHIJKL']: expect_err(w, '12-digit UTR', 'm0', 'submit_repayment', a, 100, bad)
+    w.call('m0', 'submit_repayment', a, 100, '1234 5678 9012'); assert w.one('select utr from repayments where loan_id=%s', a) == '123456789012'
+    w.call('owner', 'confirm_repayment', w.last_rep(a))
+    expect_err(w, 'already used', 'm0', 'submit_repayment', a, 100, '123456789012')     # same member again
+    expect_err(w, 'already used', 'm1', 'submit_repayment', b, 100, '123456789012')     # another member
+    f = fund(w, 'm1', 10000, 3, False); expect_err(w, 'already used', 'm1', 'submit_fund_payment', f, '123456789012')
+    w.call('m1', 'submit_fund_payment', f, '222233334444'); expect_err(w, 'already used', 'm0', 'submit_repayment', a, 100, '222233334444')
+    w.call('owner', 'reject_fund_payment', f); w.call('m0', 'submit_repayment', a, 100, '222233334444')   # a rejected UTR may be used again
+    w.call('m1', 'submit_repayment', b, 100, '999988887777'); w.call('owner', 'reject_repayment', w.last_rep(b)); w.call('m1', 'submit_repayment', b, 100, '999988887777')
+@sc('security: sign-up needs a real UPI ID; strangers do not see the owner\'s UPI ID')
+def _(w):
+    w.setup(0)
+    for upi in ['javascript:alert(1)', 'nope', 'a@b', '@bank', 'a b@bank']:
+        w.user('u' + str(len(upi))); c = w.call('owner', 'create_invite'); expect_err(w, 'valid UPI ID', 'u' + str(len(upi)), 'join_app', c, 'U', upi, '9444444444')
+    w.user('s'); assert w.call('s', 'owner_info') is None
+    w.join('m', '9444444445'); assert w.call('m', 'owner_info')['upi_id'] == 'owner@upi'
+    expect_err(w, 'Enter your name', 's', 'join_app', w.call('owner', 'create_invite'), '   ', 's@upi', '9444444446')
+
 # ---------------- Emerger Fund
 BA = 'FUND AGREEMENT. ' + 'The investor lends this amount to the pool for the chosen tenure and earns interest. ' * 5
 def fund_on(w): w.call('owner', 'update_setting', 'funds_enabled', 1)
 def fund(w, who, amt=100000, months=6, confirm=True):
-    bid = w.call(who, 'invest_fund', amt, months, BA, hashlib.sha256(BA.encode()).hexdigest())
-    if confirm: w.call(who, 'submit_fund_payment', bid, '123412341234'); w.call('owner', 'confirm_fund_payment', bid)
+    t = w.call(who, 'fund_agreement', amt, months); bid = w.call(who, 'invest_fund', amt, months, t, hashlib.sha256(t.encode()).hexdigest())
+    if confirm: w.call(who, 'submit_fund_payment', bid, UTR()); w.call('owner', 'confirm_fund_payment', bid)
     return bid
 def bst(w, bid): return w.one('select status from funds where id=%s', bid)
 @sc('funds are off until the owner turns them on')
@@ -491,7 +547,7 @@ def _(w): w.setup(1); expect_err(w, 'not open', 'm0', 'invest_fund', 10000, 3, B
 @sc('fund: sign, pay with UTR, owner confirms, money joins the pool')
 def _(w):
     w.setup(1); fund_on(w); bid = fund(w, 'm0', 100000, 6, False); assert bst(w, bid) == 'awaiting_payment'
-    w.call('m0', 'submit_fund_payment', bid, '111122223333'); assert bst(w, bid) == 'awaiting_confirmation'
+    w.call('m0', 'submit_fund_payment', bid, UTR()); assert bst(w, bid) == 'awaiting_confirmation'
     w.call('owner', 'confirm_fund_payment', bid)
     assert bst(w, bid) == 'active' and w.one('select balance from funds where id=%s', bid) == 100000 and w.one('select pool_bal()') == 100000
     assert w.one("select maturity_date=(_today()+interval '6 months')::date from funds where id=%s", bid)
@@ -499,7 +555,7 @@ def _(w):
 def _(w):
     w.setup(1); fund_on(w); h = hashlib.sha256(BA.encode()).hexdigest()
     expect_err(w, 'Minimum investment', 'm0', 'invest_fund', 9999, 3, BA, h); expect_err(w, '3, 6, 9 or 12', 'm0', 'invest_fund', 10000, 5, BA, h)
-    expect_err(w, 'fingerprint', 'm0', 'invest_fund', 10000, 3, BA, 'ab' * 32); expect_err(w, 'missing', 'm0', 'invest_fund', 10000, 3, 'short', hashlib.sha256(b'short').hexdigest())
+    expect_err(w, 'fingerprint', 'm0', 'invest_fund', 10000, 3, w.call('m0', 'fund_agreement', 10000, 3), 'ab' * 32); expect_err(w, 'changed', 'm0', 'invest_fund', 10000, 3, BA, hashlib.sha256(BA.encode()).hexdigest())
     fund(w, 'm0', 10000, 12)
 @sc('fund: owner and suspended members cannot invest; one unpaid fund at a time')
 def _(w):
@@ -509,9 +565,9 @@ def _(w):
     fund(w, 'm0', 10000, 3, False); expect_err(w, 'Finish paying', 'm0', 'invest_fund', 10000, 3, BA, h)
 @sc('fund: wrong UTR rejected, member sends again; cancel before confirmation')
 def _(w):
-    w.setup(1); fund_on(w); bid = fund(w, 'm0', 20000, 3, False); w.call('m0', 'submit_fund_payment', bid, '999')
+    w.setup(1); fund_on(w); bid = fund(w, 'm0', 20000, 3, False); w.call('m0', 'submit_fund_payment', bid, UTR())
     w.call('owner', 'reject_fund_payment', bid); assert bst(w, bid) == 'awaiting_payment' and w.one('select pool_bal()') == 0
-    w.call('m0', 'submit_fund_payment', bid, '123456789012'); w.call('m0', 'cancel_fund', bid); assert bst(w, bid) == 'cancelled'
+    w.call('m0', 'submit_fund_payment', bid, UTR()); w.call('m0', 'cancel_fund', bid); assert bst(w, bid) == 'cancelled'
     expect_err(w, 'Not awaiting', 'owner', 'confirm_fund_payment', bid)
 @sc('fund: interest every day at 12% a year, paid for each finished month')
 def _(w):
@@ -584,7 +640,7 @@ def _(w):
     assert w.select('m0', 'funds') == 1 and w.select('m1', 'fund_payouts') == 0 and w.select('owner', 'funds') == 2
 @sc('fund: member cannot confirm or pay out their own fund')
 def _(w):
-    w.setup(1); fund_on(w); bid = fund(w, 'm0', 10000, 3, False); w.call('m0', 'submit_fund_payment', bid, '1')
+    w.setup(1); fund_on(w); bid = fund(w, 'm0', 10000, 3, False); w.call('m0', 'submit_fund_payment', bid, UTR())
     expect_err(w, 'Owner only', 'm0', 'confirm_fund_payment', bid); bid2 = bid; w.call('owner', 'confirm_fund_payment', bid2)
     w.call('m0', 'withdraw_fund', bid, 10000); expect_err(w, 'Owner only', 'm0', 'mark_fund_payout_paid', w.one('select max(id) from fund_payouts'), '1')
     for fn, a in [('_fund_accrue', ()), ('_funds_daily', ())]:
@@ -670,7 +726,7 @@ def fuzz(seed):
                     due = w.sql("select id from fund_payouts where status='due' order by id limit 1")
                     if due and rnd.random() < .5: w.call('owner', 'mark_fund_payout_paid', due[0][0], 'B')
                     elif not b or (b[0][1] == 'active' and rnd.random() < .3): fund(w, who, rnd.choice([10000, 25000, 100000, rnd.randint(10000, 500000)]), rnd.choice([3, 6, 9, 12]), False)
-                    elif b[0][1] == 'awaiting_payment': w.call(who, rnd.choice(['submit_fund_payment'] * 4 + ['cancel_fund']), *( [b[0][0], 'U'] if rnd.random() < .8 else [b[0][0]] ))
+                    elif b[0][1] == 'awaiting_payment': w.call(who, rnd.choice(['submit_fund_payment'] * 4 + ['cancel_fund']), *( [b[0][0], UTR()] if rnd.random() < .8 else [b[0][0]] ))
                     elif b[0][1] == 'awaiting_confirmation': w.call('owner', rnd.choice(['confirm_fund_payment'] * 4 + ['reject_fund_payment']), b[0][0])
                     else: w.call(who, 'withdraw_fund', b[0][0], rnd.choice([b[0][2], 10000, max(10000, b[0][2] // 2), rnd.randint(1, b[0][2])]))
                 elif a == 'own' and live:
@@ -684,8 +740,8 @@ def fuzz(seed):
                         if pend: w.call('owner', rnd.choice(['confirm_repayment'] * 4 + ['reject_repayment']), pend[0][0])
                         else:
                             o = w.outp(lid)
-                            if o > 0: w.call(who, 'submit_repayment', lid, rnd.choice([o, o, max(1, o // 2), rnd.randint(1, o)]), 'R')
-                            elif w.latedue(lid) > 0: w.call(who, 'submit_repayment', lid, 0, 'LF')
+                            if o > 0: w.call(who, 'submit_repayment', lid, rnd.choice([o, o, max(1, o // 2), rnd.randint(1, o)]), UTR())
+                            elif w.latedue(lid) > 0: w.call(who, 'submit_repayment', lid, 0, UTR())
             except Err as e: log.append(str(e))
             except psycopg2.Error as e: raise
         bad = w.invariants()

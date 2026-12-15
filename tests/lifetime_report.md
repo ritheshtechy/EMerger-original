@@ -1,6 +1,6 @@
 # EMerger: 25-year lifetime simulation report
 
-**Result: PASS.** One member used Loans, Pay and Save for 25 years (2027–2051), with 100 transactions in each area every year: 7,500 transactions in all. The run made 667,576 checks; 0 failed. Run time: 9 min 39 s. Random seed: 2027.
+**Result: PASS.** One member used Loans, Pay and Save for 25 years (2027–2051), with 100 transactions in each area every year: 7,500 transactions in all. The run made 667,576 checks; 0 failed. Run time: 9 min 26 s. Random seed: 2027.
 
 ## How it was tested
 
@@ -94,15 +94,15 @@ Average and slowest time per call, in milliseconds, for each 5-year block. The l
 
 | Function | 2027-2031 | 2032-2036 | 2037-2041 | 2042-2046 | 2047-2051 |
 |---|---|---|---|---|---|
-| `daily_job` | 7.62 (max 31.4) | 7.58 (max 32.6) | 7.94 (max 27.5) | 7.54 (max 41.3) | 6.67 (max 28.5) |
-| `member_dashboard` | 14.36 (max 38.5) | 38.39 (max 71.0) | 62.78 (max 106.9) | 83.74 (max 122.0) | 101.31 (max 137.1) |
-| `request_loan` | 1.95 (max 4.0) | 2.0 (max 4.8) | 2.37 (max 5.8) | 2.61 (max 6.0) | 2.36 (max 7.1) |
-| `confirm_repayment` | 2.41 (max 7.5) | 2.39 (max 5.1) | 2.56 (max 5.4) | 2.72 (max 6.4) | 2.84 (max 8.4) |
-| `invest_fund` | 1.6 (max 4.6) | 1.51 (max 4.2) | 1.59 (max 3.3) | 1.67 (max 3.7) | 1.66 (max 3.6) |
-| `withdraw_fund` | 2.13 (max 6.4) | 1.83 (max 3.5) | 1.88 (max 5.0) | 1.82 (max 3.9) | 1.78 (max 10.0) |
-| `mark_fund_payout_paid` | 2.31 (max 9.1) | 2.94 (max 7.6) | 3.72 (max 7.1) | 4.52 (max 11.1) | 5.13 (max 10.9) |
-| `pay_start_attempt` | 1.5 (max 8.6) | 1.27 (max 5.5) | 1.26 (max 2.8) | 1.22 (max 3.1) | 1.18 (max 3.2) |
-| `pay_record_result` | 1.21 (max 12.1) | 0.99 (max 2.7) | 0.99 (max 4.1) | 0.96 (max 3.8) | 0.94 (max 5.8) |
+| `daily_job` | 7.37 (max 36.1) | 7.63 (max 37.6) | 7.83 (max 28.4) | 7.81 (max 39.0) | 7.41 (max 27.4) |
+| `member_dashboard` | 10.7 (max 27.7) | 27.2 (max 52.4) | 43.2 (max 67.3) | 61.31 (max 100.1) | 73.55 (max 148.0) |
+| `request_loan` | 1.78 (max 3.4) | 2.06 (max 5.9) | 2.42 (max 7.7) | 2.7 (max 8.2) | 2.73 (max 10.4) |
+| `confirm_repayment` | 2.23 (max 4.8) | 2.46 (max 6.4) | 2.56 (max 15.5) | 2.82 (max 6.9) | 3.15 (max 7.3) |
+| `invest_fund` | 1.61 (max 4.6) | 1.71 (max 6.6) | 1.71 (max 4.5) | 1.84 (max 4.3) | 2.02 (max 5.2) |
+| `withdraw_fund` | 1.94 (max 10.0) | 1.79 (max 4.1) | 1.79 (max 3.8) | 1.83 (max 7.5) | 1.99 (max 33.1) |
+| `mark_fund_payout_paid` | 2.04 (max 7.3) | 2.91 (max 16.9) | 3.64 (max 9.1) | 4.51 (max 10.4) | 5.52 (max 13.6) |
+| `pay_start_attempt` | 1.28 (max 6.5) | 1.19 (max 3.1) | 1.18 (max 5.8) | 1.21 (max 4.6) | 1.23 (max 3.6) |
+| `pay_record_result` | 1.02 (max 6.6) | 0.99 (max 3.2) | 0.94 (max 3.5) | 0.95 (max 2.6) | 1.01 (max 13.0) |
 
 ## Database size after 25 years
 
