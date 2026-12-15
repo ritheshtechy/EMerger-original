@@ -290,10 +290,10 @@ function approveCard(l){const m=U(l.member_id),fr=(D.fs||{}).free||0;
   '<div class="box">'+kv('Limit',fm(m.current_limit))+kv('Record',onTime(l.member_id))+kv('Account',esc(m.status))+kv(fr>=l.principal?'Free pool after':'Pool short by',fr>=l.principal?fm(fr-l.principal):'<span class="neg">'+fm(l.principal-fr)+'</span>')+'</div>'+
   (m.status!=='active'?'<div class="note bad">This member is '+esc(m.status)+'. Decline the request.</div>':'')+
   '<div class="two"><button class="sec2" data-a="reject_loan" data-cf="1" data-id="'+l.id+'">Decline</button><button data-a="approve_loan" data-cf="1" data-id="'+l.id+'"'+(m.status!=='active'?' disabled':'')+'>Approve</button></div></div>'}
-function payRow(l){const m=U(l.member_id),a=l.principal-l.disbursal_fee,u=upi(m.upi_id,m.full_name,a,'Emerger loan #'+l.id);
+function payRow(l){const m=U(l.member_id),a=l.principal-l.disbursal_fee;
  return'<div class="dc">'+dhd('Pay out','wa',m,'Signed '+ago(l.signed_at))+'<div class="amtl" aria-label="Send '+sayM(a)+'">Send '+fm(a)+'</div><div class="math">'+fm(l.principal)+' loan − '+fm(l.disbursal_fee)+' fee</div>'+
   '<div class="box">'+kv('Pay','<b>'+esc(m.full_name)+'</b> ('+esc(upiTail(m.upi_id))+')')+kv('UPI ID','<span class="mono">'+esc(m.upi_id)+'</span>')+'</div>'+
-  (m.status!=='active'?'<div class="note bad">This member is '+esc(m.status)+'. Do not pay out. Cancel the loan instead.</div>':'<a class="btn blk" href="'+u+'">'+ic('send',18)+'Pay in UPI app</a><div class="row">'+cpBtn(m.upi_id,'Copy UPI ID')+cpBtn((a/100).toFixed(2),'Copy amount')+'</div><details class="mt"><summary>'+ic('qr',18)+'UPI app didn\'t open? Show QR</summary>'+qr(u)+'</details>'+
+  (m.status!=='active'?'<div class="note bad">This member is '+esc(m.status)+'. Do not pay out. Cancel the loan instead.</div>':upiHand(m.upi_id,m.full_name,a,'EMerger loan #'+l.id,m.full_name)+
   '<label class="f" for="u'+l.id+'">UTR from your UPI app</label><div class="utrw"><input id="u'+l.id+'" class="mono" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="12-digit UTR"><span class="cnt" data-cnt="u'+l.id+'">0/12</span></div>'+
   '<label class="ckr"><input type="checkbox" id="k'+l.id+'"><span>I have sent <b>'+fm(a)+'</b> to <b>'+esc(m.full_name)+'</b> and the money has left my account.</span></label>'+
   '<button class="blk" data-a="mark_paid" data-cf="1" data-id="'+l.id+'" data-need="u'+l.id+':12,k'+l.id+'" disabled>Mark as paid</button>')+
