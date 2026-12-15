@@ -13,6 +13,8 @@ const qrBlob=url=>new Promise(res=>{const q=qrcode(0,'M');q.addData(url);q.make(
 // Copy and Share buttons carry no data-a, so they never redraw the page (typed UTRs are kept)
 document.addEventListener('click',async e=>{
  const c=e.target.closest('[data-copy]');if(c){e.preventDefault();flash(c,await copyText(c.dataset.copy)?'Copied ✓':'Copy failed');return}
+ const ua=e.target.closest('[data-upiapp]');if(ua){e.preventDefault();const ok=await copyText(ua.dataset.pa);flash(ua,ok?'Copied ✓':'Copy failed');
+  if(!openUpiApp(ua.dataset.upiapp)){msg='UPI ID copied. Open your UPI app, choose Pay UPI ID and paste it.';mk='i';banner()}return}
  const st=e.target.closest('[data-shtxt]');if(st){e.preventDefault();try{if(navigator.share)await navigator.share({text:st.dataset.shtxt});else flash(st,await copyText(st.dataset.shtxt)?'Copied ✓':'Copy failed')}catch(err){}return}
  const s=e.target.closest('[data-share]');if(!s)return;e.preventDefault();
  try{const u=new URL(s.dataset.share.replace('upi://pay','https://x.invalid/pay')),pa=u.searchParams.get('pa'),pn=u.searchParams.get('pn'),am=u.searchParams.get('am');
@@ -153,17 +155,25 @@ window.ACT2={
  async ledgerpdf(){const {data,error}=await sb.from('ledger_entries').select('*').order('id',{ascending:false}).range(0,4999);if(error){msg=error.message;return}D.ledAll=data||[];makePdf('ledger')}};
 let confirmRemove=false;
 
-// UPI hand-off: opens the user's UPI app with payee and exact amount filled in
+// Paying a PERSON: UPI apps (Google Pay, PhonePe…) block payments to a personal UPI ID that another app starts
+// with the amount filled in ("You've exceeded the bank limit"). So EMerger opens the UPI app itself and copies
+// the UPI ID: the member starts the payment inside their app, which is allowed. Shops (merchant QR) still get a filled link.
+const UPIAPPS=[['gpay','Google Pay','com.google.android.apps.nbu.paisa.user'],['phonepe','PhonePe','com.phonepe.app'],['paytm','Paytm','net.one97.paytm'],['bhim','BHIM','in.org.npci.upiapp']];
+const isAndroid=()=>/Android/i.test(navigator.userAgent);
+const openUpiApp=k=>{const a=UPIAPPS.find(x=>x[0]===k);if(a&&isAndroid())setTimeout(()=>{location.href='intent://#Intent;package='+a[2]+';end'},350);return !!(a&&isAndroid())};
+function upiHand(pa,pn,amt,note,payee){
+ return'<div class="upih"><p class="f mt0">Pay in your UPI app</p><div class="upiapps">'+UPIAPPS.map(([k,t])=>'<button type="button" class="sec2" data-upiapp="'+k+'" data-pa="'+esc(pa)+'">'+t+'</button>').join('')+'</div>'+
+  '<ol class="steps"><li>Tap your UPI app. EMerger copies the UPI ID.</li><li>In the app choose <b>Pay UPI ID</b> and paste <span class="mono">'+esc(pa)+'</span>'+(payee?' ('+esc(payee)+')':'')+'.</li><li>Enter <b>'+fm(amt)+'</b>, pay, then come back here.</li></ol>'+
+  '<div class="row">'+cpBtn(pa,'Copy UPI ID')+cpBtn((amt/100).toFixed(2),'Copy amount')+'</div>'+
+  '<details class="mt"><summary>'+ic('qr',18)+'Pay with a QR code instead</summary>'+qr(upi(pa,pn||pa,amt,note))+'<p class="mu sm">Share or save the QR, then in your UPI app tap Scan and pick it from your gallery. On a computer, scan it with your phone.</p></details></div>'}
 let payStep=null;
-const appLinks=u=>'<p class="mu sm cn">Or open directly: <a class="l" href="'+u.replace('upi://pay','tez://upi/pay')+'">Google Pay</a> · <a class="l" href="'+u.replace('upi://pay','phonepe://pay')+'">PhonePe</a> · <a class="l" href="'+u.replace('upi://pay','paytmmp://pay')+'">Paytm</a></p>';
 function repayBox(l,oP){const o=D.owner||{},lf=lfDue(l),pay='<b>'+esc(o.name||'the owner')+'</b> ('+esc(upiTail(o.upi_id))+')';
  if(!payStep||payStep.loan!==l.id){
   return'<h2>Repay</h2>'+(oP?'<label class="f" for="ra">Principal to repay (₹)</label><input id="ra" type="number" inputmode="decimal" value="'+oP/100+'" aria-describedby="pr-h"><p class="help" id="pr-h">You can repay part now and the rest later.</p>':'<div class="note">Principal is fully repaid. Pay the remaining late fee to close the loan.</div><input id="ra" type="hidden" value="0">')+
    '<div class="box">'+kv('Principal','<span id="pr-p">'+fm(oP)+'</span>')+kv('Late fees',fm(lf))+kv('Repayment fee','<span class="pos">None</span>')+kv('Total to pay','<span id="pr-t">'+fm(oP+lf)+'</span>','tot')+'</div>'+
    '<p class="mu sm">Pay to '+pay+'</p><button class="blk mt" data-a="payupi" data-id="'+l.id+'">'+ic('send',18)+'Pay in UPI app</button>'}
  return'<h2>Pay '+fm(payStep.total)+'</h2><p class="mu sm">to '+pay+'</p><div class="box">'+kv('UPI ID','<span class="mono">'+esc(o.upi_id)+'</span>')+kv('Amount',fm(payStep.total),'tot')+'</div>'+
-  '<a class="btn blk" href="'+payStep.url+'">'+ic('send',18)+'Pay in UPI app</a><div class="row">'+cpBtn(o.upi_id,'Copy UPI ID')+cpBtn((payStep.total/100).toFixed(2),'Copy amount')+'</div>'+
-  '<details class="mt" id="upihelp"><summary>'+ic('qr',18)+'UPI app didn\'t open? Copy the details or share the QR</summary>'+qr(payStep.url)+appLinks(payStep.url)+'<p class="mu sm">On a computer, scan the QR with your phone.</p></details>'+
+  upiHand(o.upi_id,o.name||'Owner',payStep.total,'EMerger repay loan #'+l.id,o.name)+
   '<label class="f" for="utr">After paying, enter the UTR</label><div class="row nw mt0"><div class="utrw f1"><input id="utr" class="mono" placeholder="12-digit UTR" inputmode="numeric" maxlength="14" autocomplete="off"><span class="cnt" data-cnt="utr">0/12</span></div><button type="button" class="ghost cp" data-paste="utr">Paste</button></div><p class="help">Find it in your UPI app under the payment details. The owner checks their bank before confirming.</p>'+
   '<button class="blk mt" data-a="submit_repayment" data-id="'+l.id+'" data-need="utr:12" disabled>I have paid, submit</button><button class="txt blk" data-a="payback">Back</button>'}
 Object.assign(window.ACT2,{
@@ -175,9 +185,7 @@ Object.assign(window.ACT2,{
  payupi(d){const l=D.loans.find(x=>x.id===+d.id),a=P('ra'),o=D.owner||{};
   if(!o.upi_id){msg='Owner UPI ID not found.';return}
   if(a<0||a>outP(l)||(a===0&&(outP(l)>0||lfDue(l)<=0))){msg='Enter a principal between ₹0.01 and '+fm(outP(l));return}
-  const total=a+lfDue(l),url=upi(o.upi_id,o.name||'Owner',total,'Emerger repay loan #'+l.id);
-  payStep={loan:l.id,amt:a,total,url};msg='Finish the payment in your UPI app, then come back and enter the UTR.';mk='i';
-  setTimeout(()=>{const h=$('upihelp');if(h&&!document.hidden)h.open=true},2000);location.href=url},
+  const total=a+lfDue(l);payStep={loan:l.id,amt:a,total};msg='Pick your UPI app below, pay '+fm(total)+', then enter the UTR here.';mk='i'},
  payback(){payStep=null;msg=''}});
 if('serviceWorker' in navigator&&location.protocol.startsWith('http')){const had=!!navigator.serviceWorker.controller;
  navigator.serviceWorker.register('sw.js').catch(()=>{});

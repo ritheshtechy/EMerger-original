@@ -39,12 +39,11 @@ function newFundForm(){const r=bRate(),mn=bMin();
 function bprev(){const a=P('bamt'),r=bRate(),mn=bMin(),h=$('bph');if(!$('bp-a'))return;
  $('bp-a').textContent=fm(a);$('bp-m').textContent=fm(R(a*r/10000/12));$('bp-t').textContent=fm(R(a*r/10000*bten/12));$('bp-r').textContent=fm(a);
  const e=a&&a<mn?'Minimum is '+fm(mn):'';h.textContent=e||'Minimum '+fm(mn);h.classList.toggle('bad',!!e)}
-function payFundCard(b){const o=D.owner||{},u=upi(o.upi_id||'',o.name||'Owner',b.principal,'Emerger fund #'+b.id);
+function payFundCard(b){const o=D.owner||{};
  return'<div class="card"><div class="row sb nw mt0"><div class="f1"><span class="mu sm">Fund #'+b.id+' · '+b.tenure_months+' months · '+b.rate_bps/100+'%</span><div class="big">Pay '+fm(b.principal)+'</div></div>'+bTag(b)+'</div>'+
   (b.pay_rejected?'<div class="note bad">The owner couldn\'t match your last UTR. Please check it and send it again.</div>':'')+
   '<p class="mu sm">to <b>'+esc(o.name||'the owner')+'</b> ('+esc(upiTail(o.upi_id))+')</p><div class="box">'+kv('UPI ID','<span class="mono">'+esc(o.upi_id||'')+'</span>')+kv('Amount',fm(b.principal),'tot')+'</div>'+
-  '<a class="btn blk" href="'+u+'">'+ic('send',18)+'Pay in UPI app</a><div class="row">'+cpBtn(o.upi_id,'Copy UPI ID')+cpBtn((b.principal/100).toFixed(2),'Copy amount')+'</div>'+
-  '<details class="mt"><summary>'+ic('qr',18)+'UPI app didn\'t open? Show QR</summary>'+qr(u)+'</details>'+
+  upiHand(o.upi_id||'',o.name||'Owner',b.principal,'EMerger fund #'+b.id,o.name)+
   '<label class="f" for="bu'+b.id+'">After paying, enter the UTR</label><div class="row nw mt0"><div class="utrw f1"><input id="bu'+b.id+'" class="mono" placeholder="12-digit UTR" inputmode="numeric" maxlength="14" autocomplete="off"><span class="cnt" data-cnt="bu'+b.id+'">0/12</span></div><button type="button" class="ghost cp" data-paste="bu'+b.id+'">Paste</button></div>'+
   '<button class="blk mt" data-a="submit_fund_payment" data-id="'+b.id+'" data-need="bu'+b.id+':12" disabled>I have paid, submit</button><button class="txt blk" data-a="cancel_fund" data-cf="1" data-id="'+b.id+'">Cancel fund</button></div>'}
 function fundCard(b){const due=(D.bpay||[]).filter(p=>p.fund_id===b.id&&p.status==='due'),earned=bMonthAccrued(b),left=dd(b.maturity_date);
@@ -78,10 +77,10 @@ function fundConfirmCard(b){const m=U(b.member_id),i=b.id;
   '<div class="box mt0">'+kv('Amount',fm(b.principal))+kv('UTR','<span class="mono">'+esc(b.pay_utr||'')+'</span>')+kv('Sent',fdt(b.pay_submitted_at))+'</div><div class="row mt0">'+cpBtn(b.pay_utr,'Copy UTR')+'</div>'+
   '<p class="mu sm mt">Check in your bank or UPI app</p><label class="ckr"><input type="checkbox" id="bca'+i+'"><span>Amount '+fm(b.principal)+' received</span></label><label class="ckr"><input type="checkbox" id="bcs'+i+'"><span>Sender is '+esc(m.full_name)+'</span></label><label class="ckr"><input type="checkbox" id="bcu'+i+'"><span>UTR matches</span></label>'+
   '<div class="two"><button class="sec2" data-a="reject_fund_payment" data-cf="1" data-id="'+i+'">Reject UTR</button><button data-a="confirm_fund_payment" data-cf="1" data-id="'+i+'" data-need="bca'+i+',bcs'+i+',bcu'+i+'" disabled>Confirm</button></div></div>'}
-function fundPayCard(p){const m=U(p.member_id),u=upi(m.upi_id,m.full_name,p.net,'Emerger fund #'+p.fund_id+' '+PKN[p.kind].toLowerCase()),i=p.id;
+function fundPayCard(p){const m=U(p.member_id),i=p.id;
  return'<div class="dc">'+dhd(PKN[p.kind],'wa',m,'Fund #'+p.fund_id+' · '+ago(p.created_at))+'<div class="amtl" aria-label="Send '+sayM(p.net)+'">Send '+fm(p.net)+'</div><div class="math">'+(p.kind==='withdrawal'?fm(p.gross)+' withdrawn − '+fm(p.fee)+' early fee':p.kind==='interest'?'Interest'+(p.period&&p.period!=='final'?' for '+esc(p.period):' (final)'):'Fund matured: amount paid back')+'</div>'+
   '<div class="box">'+kv('Pay','<b>'+esc(m.full_name)+'</b> ('+esc(upiTail(m.upi_id))+')')+kv('UPI ID','<span class="mono">'+esc(m.upi_id)+'</span>')+'</div>'+
-  '<a class="btn blk" href="'+u+'">'+ic('send',18)+'Pay in UPI app</a><div class="row">'+cpBtn(m.upi_id,'Copy UPI ID')+cpBtn((p.net/100).toFixed(2),'Copy amount')+'</div>'+
+  upiHand(m.upi_id,m.full_name,p.net,'EMerger fund #'+p.fund_id,m.full_name)+
   '<label class="f" for="pu'+i+'">UTR from your UPI app</label><div class="utrw"><input id="pu'+i+'" class="mono" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="12-digit UTR"><span class="cnt" data-cnt="pu'+i+'">0/12</span></div>'+
   '<label class="ckr"><input type="checkbox" id="pk'+i+'"><span>I have sent <b>'+fm(p.net)+'</b> to <b>'+esc(m.full_name)+'</b> and the money has left my account.</span></label>'+
   '<button class="blk" data-a="mark_fund_payout_paid" data-cf="1" data-id="'+i+'" data-need="pu'+i+':12,pk'+i+'" disabled>Mark as paid</button></div>'}

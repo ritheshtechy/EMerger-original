@@ -259,3 +259,7 @@ pre.raw{white-space:pre-wrap;margin:0;background:var(--soft);padding:var(--s3);b
 details.hist .rt{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
 @media (prefers-color-scheme:dark){.paybtns button{color:var(--ink)}}
 .card.cn>.av.lg{margin:0 auto}
+.upih{margin-top:var(--s2)}
+.upiapps{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2)}
+.upiapps button{min-height:48px}
+ol.steps{margin:var(--s3) 0;padding-left:20px;color:var(--ink2);font-size:.875rem}ol.steps li{margin:4px 0}

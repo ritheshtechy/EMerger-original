@@ -165,7 +165,7 @@ const axeSeen = {};
         await pg.evaluate(() => payReturned()); await pg.waitForTimeout(100);
         if (!(await pg.$('#modal-pay'))) errs.push('result sheet did not open on return'); else {
           if (!(await pg.$eval('#psave', b => b.disabled))) errs.push('save enabled before choosing a result'); await check('pay-result');
-          await pg.click('[data-pst="paid"]'); await pg.click('[data-pcat="Snacks"]'); await pg.click('#psave'); await pg.waitForTimeout(400);
+          await pg.click('[data-pst="paid"]'); if ((await pg.$$('[data-pcat]')).length !== 5) errs.push('result sheet does not show the 5 categories'); await pg.click('[data-pcat="Food"]'); await pg.click('#psave'); await pg.waitForTimeout(400);
           const calls = await pg.evaluate(() => (window.__rpc || []).map(x => x[0]));
           for (const k of ['pay_start_attempt', 'pay_record_result', 'pay_set_category']) if (!calls.includes(k)) errs.push('missing call ' + k);
           await pg.evaluate(() => payReturned()); await pg.waitForTimeout(80); if (await pg.$('#modal-pay')) errs.push('result sheet opened twice for one payment') } }
@@ -174,9 +174,18 @@ const axeSeen = {};
       await pg.click('[data-a="pay_close"]'); await pg.selectOption('#pfs', 'failed'); await pg.waitForTimeout(80); let n = await pg.$$eval('#app details.hist', x => x.length); if (n !== 1) errs.push('status filter shows ' + n);
       await pg.selectOption('#pfs', 'all'); await pg.fill('#pq', 'fresh'); await pg.waitForTimeout(80); n = await pg.$$eval('#app details.hist', x => x.length); if (n !== 1) errs.push('search shows ' + n);
       await pg.fill('#pq', ''); await check('pay-ledger');
+      // categories: 5 to start; add, rename and remove are kept
+      await pg.evaluate(() => { const d = [...document.querySelectorAll('details')].find(x => /Edit categories/.test(x.querySelector('summary').textContent)); if (d) d.open = true }); if ((await pg.$$('[id^="pce"]')).length !== 5) errs.push('not 5 starting categories');
+      await pg.fill('#pcadd', 'Gym'); await pg.click('[data-a="pcat_add"]'); await pg.waitForTimeout(80);
+      await pg.evaluate(() => { const d = [...document.querySelectorAll('details')].find(x => /Edit categories/.test(x.querySelector('summary').textContent)); if (d) d.open = true }); await pg.fill('#pce0', 'Eating out'); await pg.click('[data-a="pcat_ren"][data-i="0"]'); await pg.waitForTimeout(80);
+      await pg.evaluate(() => { const d = [...document.querySelectorAll('details')].find(x => /Edit categories/.test(x.querySelector('summary').textContent)); if (d) d.open = true }); await pg.click('[data-a="pcat_del"][data-i="1"]'); await pg.waitForTimeout(80);
+      const cats = await pg.evaluate(() => JSON.parse(localStorage.getItem('emerger-pcats:m4') || '[]'));
+      if (cats.join('|') !== 'Eating out|Travel|Bills|Shopping|Gym') errs.push('category edits wrong: ' + cats.join(', '));
       // a payment left unconfirmed is asked about again after the app restarts
       await pg.evaluate(() => localStorage.setItem('emerger-pay:m4', JSON.stringify([{ aid: 'r1', method: 'upi_id', payee_upi: 'bus@ok', amount: 2000, at: new Date().toISOString(), synced: true }])));
       await pg.reload(); await pg.waitForSelector('#nav button', { timeout: 5000 }).catch(() => {}); await pg.waitForTimeout(900); if (!(await pg.$('#modal-pay'))) errs.push('pending payment not asked about after restart '); else await pg.keyboard.press('Escape') }
+    { const bad = await pg.$$eval('a[href^="upi:"],a[href^="tez:"],a[href^="phonepe:"],a[href^="paytmmp:"]', a => a.length); if (bad) errs.push(bad + ' pre-filled UPI link(s) to a person (UPI apps block these)') }
+    if (c.uid === 'm11') { await pg.click('#nav [data-t="loans"]'); await pg.waitForTimeout(80); const b = await pg.$('[data-upiapp="gpay"]'); if (!b) errs.push('no UPI app buttons on the repay step'); else { await b.click(); await pg.waitForTimeout(150); if (!/UPI ID copied/.test(await pg.textContent('#banner-zone'))) errs.push('UPI app button did not copy') } }
     // Save shows "Coming soon" when the owner has Emerger Fund off
     if (c.uid === 'm6') { await pg.evaluate(() => { D.set.funds_enabled = 0; tab = 'save'; draw() }); if (!/Coming soon/.test(await pg.textContent('#app'))) errs.push('Save not "Coming soon" with Fund off') }
     if (await pg.$('#bell:visible')) { await pg.click('#bell'); await pg.waitForTimeout(100); await check('notifications'); await pg.keyboard.press('Escape') }
