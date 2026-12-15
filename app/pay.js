@@ -146,7 +146,7 @@ Object.assign(CF,{
   return{t:'Pay '+fm(d.amount)+'?',b:'<div class="box">'+row('To',esc(who))+row(d.method==='mobile'?'Mobile':'UPI ID','<span class="mono">'+esc(d.method==='mobile'?'+91 '+d.payee_mobile:d.payee_upi)+'</span>')+row('Amount',fm(d.amount),'tot')+(d.note?row('Note',esc(d.note)):'')+'</div>'+
    (dup?'<div class="note">You saved '+fm(d.amount)+' to this payee '+R((Date.now()-Date.parse(dup.created_at))/1000)+' seconds ago. Check it is not a double payment.</div>':'')+
    '<p class="f">Pay with</p><div class="chips papps" role="group" aria-label="UPI app">'+PAPPS.map(([k,t])=>'<button type="button" data-papp="'+k+'" class="'+(k===cur?'on':'')+'" aria-pressed="'+(k===cur)+'">'+t+'</button>').join('')+'</div>'+
-   (isShop(d)?'<p class="mu sm">Your UPI app opens with the shop and amount filled in.':'<p class="mu sm">UPI apps only let you pay a person when you start the payment in the app. EMerger copies the '+(d.method==='mobile'?'number':'UPI ID')+' and opens your UPI app: choose <b>'+(d.method==='mobile'?'Pay phone number':'Pay UPI ID')+'</b>, paste it and enter <b>'+fm(d.amount)+'</b>.')+' Then come back to EMerger to save the result.</p>',ok:'Open UPI app'}},
+   (isShop(d)?'<p class="mu sm">Your UPI app opens with the shop and amount filled in.':d.method==='mobile'?'<p class="mu sm">UPI has no link for phone numbers, so EMerger copies the number and opens your UPI app: choose <b>Pay phone number</b>, paste it and enter <b>'+fm(d.amount)+'</b>.':'<p class="mu sm">Your UPI app opens with <b>'+esc(who)+'</b> filled in. EMerger copies the amount: paste or enter <b>'+fm(d.amount)+'</b> there and pay.')+' Then come back to EMerger to save the result.</p>',ok:'Open UPI app'}},
  pay_del(d){const x=payRows().find(r=>r.attempt_id===d.id);return{t:'Delete this record?',b:'<p>'+fm(x.amount)+' to <b>'+esc(payWho(x))+'</b> will be removed from your Pay ledger. This does not cancel or refund the payment.</p>',ok:'Delete',no:'Keep it',bad:1}}});
 Object.assign(ACT2,{
  pay_qr(){payMode='qr';payDraft=null;setTimeout(payScan,50)},pay_upi(){stopScan();payMode='upi';payDraft={method:'upi_id'}},pay_mobile(){stopScan();payMode='mobile';payDraft={method:'mobile'}},pay_close(){stopScan();payMode=null;payDraft=null},
@@ -157,9 +157,12 @@ Object.assign(ACT2,{
    if(!r.error){const b=pload(),y=b.find(z=>z.aid===aid);if(y){y.synced=true;psave(b)}}}catch(e){}}
   payMode=null;payDraft=null;
   if(isShop(d)){msg='Opening your UPI app… Come back here to save the result.';mk='i';const u=payLink(x,app);setTimeout(()=>{location.href=u},300);return}
-  const what=x.method==='mobile'?x.payee_mobile:x.payee_upi;await copyText(what);
-  msg=(x.method==='mobile'?'Number':'UPI ID')+' copied. In your UPI app choose '+(x.method==='mobile'?'Pay phone number':'Pay UPI ID')+', paste it and pay '+fm(x.amount)+'. Then come back here.';mk='i';
-  if(!openUpiApp(app))msg=(x.method==='mobile'?'Number':'UPI ID')+' copied. Open your UPI app, paste it and pay '+fm(x.amount)+'. Then come back here.'},
+  if(x.method==='mobile'){   // UPI has no link for a phone number: copy it and open the app
+   await copyText(x.payee_mobile);msg='Number copied. In your UPI app choose Pay phone number, paste it and pay '+fm(x.amount)+'. Then come back here.';mk='i';
+   if(UPIHOME[app])openLink(UPIHOME[app]);return}
+  // a person's UPI ID: the app opens with the payee filled in; the amount is copied to paste
+  const ok=await copyText((x.amount/100).toFixed(2));msg=(ok?'Amount '+fm(x.amount)+' copied. ':'')+'Your UPI app opens with '+(x.payee_name||x.payee_upi)+' filled in: enter '+fm(x.amount)+' and pay, then come back here.';mk='i';
+  openLink(upiPersonLink(app,x.payee_upi,x.payee_name,x.note))},
  pay_confirm(d){presult=d.id;pres={st:null,cat:null}},
  async pay_save(){const x=payRows().find(r=>r.attempt_id===presult);if(!x||!pres.st){msg='Choose Paid, Failed or Not sure.';return}
   const nc=($('pcn')&&$('pcn').value.trim().slice(0,40))||'';if(nc&&!pcatList().some(c=>c.toLowerCase()===nc.toLowerCase()))pcatSave(pcatList().concat(nc));const cat=(nc||pres.cat||x.category||'Uncategorised').slice(0,40),note=($('pnote')&&$('pnote').value.trim())||null,ref=($('pref')&&$('pref').value.replace(/\s+/g,''))||null;

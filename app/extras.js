@@ -13,8 +13,9 @@ const qrBlob=url=>new Promise(res=>{const q=qrcode(0,'M');q.addData(url);q.make(
 // Copy and Share buttons carry no data-a, so they never redraw the page (typed UTRs are kept)
 document.addEventListener('click',async e=>{
  const c=e.target.closest('[data-copy]');if(c){e.preventDefault();flash(c,await copyText(c.dataset.copy)?'Copied ✓':'Copy failed');return}
- const ua=e.target.closest('[data-upiapp]');if(ua){e.preventDefault();const ok=await copyText(ua.dataset.pa);flash(ua,ok?'Copied ✓':'Copy failed');
-  if(!openUpiApp(ua.dataset.upiapp)){msg='UPI ID copied. Open your UPI app, choose Pay UPI ID and paste it.';mk='i';banner()}return}
+ const ua=e.target.closest('[data-upiapp]');if(ua){e.preventDefault();const d=ua.dataset,ok=await copyText(d.am);
+  msg=(ok?'Amount ₹'+d.am+' copied. ':'')+'Your UPI app opens with the payee filled in: enter '+(ok?'or paste ':'')+'₹'+d.am+' and pay, then come back here.';mk='i';banner();
+  openLink(upiPersonLink(d.upiapp,d.pa,d.pn,d.tn));return}
  const st=e.target.closest('[data-shtxt]');if(st){e.preventDefault();try{if(navigator.share)await navigator.share({text:st.dataset.shtxt});else flash(st,await copyText(st.dataset.shtxt)?'Copied ✓':'Copy failed')}catch(err){}return}
  const s=e.target.closest('[data-share]');if(!s)return;e.preventDefault();
  try{const u=new URL(s.dataset.share.replace('upi://pay','https://x.invalid/pay')),pa=u.searchParams.get('pa'),pn=u.searchParams.get('pn'),am=u.searchParams.get('am');
@@ -155,17 +156,18 @@ window.ACT2={
  async ledgerpdf(){const {data,error}=await sb.from('ledger_entries').select('*').order('id',{ascending:false}).range(0,4999);if(error){msg=error.message;return}D.ledAll=data||[];makePdf('ledger')}};
 let confirmRemove=false;
 
-// Paying a PERSON: UPI apps (Google Pay, PhonePe…) block payments to a personal UPI ID that another app starts
-// with the amount filled in ("You've exceeded the bank limit"). So EMerger opens the UPI app itself and copies
-// the UPI ID: the member starts the payment inside their app, which is allowed. Shops (merchant QR) still get a filled link.
-const UPIAPPS=[['gpay','Google Pay','com.google.android.apps.nbu.paisa.user'],['phonepe','PhonePe','com.phonepe.app'],['paytm','Paytm','net.one97.paytm'],['bhim','BHIM','in.org.npci.upiapp']];
-const isAndroid=()=>/Android/i.test(navigator.userAgent);
-const openUpiApp=k=>{const a=UPIAPPS.find(x=>x[0]===k);if(a&&isAndroid())setTimeout(()=>{location.href='intent://#Intent;package='+a[2]+';end'},350);return !!(a&&isAndroid())};
+// Paying a PERSON: UPI apps (Google Pay, PhonePe…) refuse a link to a personal UPI ID that also carries the amount
+// ("You've exceeded the bank limit"). So the link opens the chosen UPI app with the payee's UPI ID and name filled in,
+// WITHOUT the amount, and EMerger copies the amount for the member to paste. Shop QR codes still carry the amount.
+const UPIAPPS=[['gpay','Google Pay','tez://upi/pay'],['phonepe','PhonePe','phonepe://pay'],['paytm','Paytm','paytmmp://pay'],['bhim','BHIM','upi://pay'],['any','Other UPI app','upi://pay']];
+const UPIHOME={gpay:'tez://upi/',phonepe:'phonepe://',paytm:'paytmmp://'};
+const upiPersonLink=(k,pa,pn,note)=>(UPIAPPS.find(x=>x[0]===k)||UPIAPPS[4])[2]+'?pa='+encodeURIComponent(pa).replace('%40','@')+'&pn='+encodeURIComponent(pn||pa)+'&cu=INR'+(note?'&tn='+encodeURIComponent(String(note).slice(0,40)):'');
+const openLink=u=>setTimeout(()=>{location.href=u},350);
 function upiHand(pa,pn,amt,note,payee){
- return'<div class="upih"><p class="f mt0">Pay in your UPI app</p><div class="upiapps">'+UPIAPPS.map(([k,t])=>'<button type="button" class="sec2" data-upiapp="'+k+'" data-pa="'+esc(pa)+'">'+t+'</button>').join('')+'</div>'+
-  '<ol class="steps"><li>Tap your UPI app. EMerger copies the UPI ID.</li><li>In the app choose <b>Pay UPI ID</b> and paste <span class="mono">'+esc(pa)+'</span>'+(payee?' ('+esc(payee)+')':'')+'.</li><li>Enter <b>'+fm(amt)+'</b>, pay, then come back here.</li></ol>'+
-  '<div class="row">'+cpBtn(pa,'Copy UPI ID')+cpBtn((amt/100).toFixed(2),'Copy amount')+'</div>'+
-  '<details class="mt"><summary>'+ic('qr',18)+'Pay with a QR code instead</summary>'+qr(upi(pa,pn||pa,amt,note))+'<p class="mu sm">Share or save the QR, then in your UPI app tap Scan and pick it from your gallery. On a computer, scan it with your phone.</p></details></div>'}
+ return'<div class="upih"><p class="f mt0">Pay in your UPI app</p><div class="upiapps">'+UPIAPPS.map(([k,t])=>'<button type="button" class="sec2" data-upiapp="'+k+'" data-pa="'+esc(pa)+'" data-pn="'+esc(pn||'')+'" data-am="'+(amt/100).toFixed(2)+'" data-tn="'+esc(note||'')+'">'+t+'</button>').join('')+'</div>'+
+  '<ol class="steps"><li>Tap your UPI app. It opens with '+(payee?'<b>'+esc(payee)+'</b> (':'')+'<span class="mono">'+esc(pa)+'</span>'+(payee?')':'')+' filled in.</li><li>Enter <b>'+fm(amt)+'</b> (EMerger copies it, so you can paste) and pay.</li><li>Come back here.</li></ol>'+
+  '<div class="row">'+cpBtn((amt/100).toFixed(2),'Copy amount')+cpBtn(pa,'Copy UPI ID')+'</div>'+
+  '<details class="mt"><summary>'+ic('qr',18)+'App shows an error? Other ways to pay</summary><p class="mu sm">Open your UPI app yourself, choose <b>Pay UPI ID</b>, paste the UPI ID and enter '+fm(amt)+'. Or share or save this QR and, in your UPI app, tap Scan and pick it from your gallery.</p>'+qr(upi(pa,pn||pa,amt,note))+'</details></div>'}
 let payStep=null;
 function repayBox(l,oP){const o=D.owner||{},lf=lfDue(l),pay='<b>'+esc(o.name||'the owner')+'</b> ('+esc(upiTail(o.upi_id))+')';
  if(!payStep||payStep.loan!==l.id){
